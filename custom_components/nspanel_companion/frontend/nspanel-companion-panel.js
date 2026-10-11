@@ -512,6 +512,9 @@ class NSPanelCompanionPanel extends HTMLElement {
           from: String(values.get("dnd_from") || "22:00"),
           to: String(values.get("dnd_to") || "07:00"),
         },
+        idle_close: values.get("notify_idle_close") === "on",
+        idle_close_seconds: Number(values.get("notify_idle_close_seconds") ?? 60),
+        sync: values.get("notify_sync") === "on",
       },
       intercom: {
         enabled: values.get("intercom_enabled") === "on",
@@ -1451,6 +1454,10 @@ class NSPanelCompanionPanel extends HTMLElement {
       this.shadowRoot.querySelectorAll("[data-auto-answer-row]").forEach((row) =>
         row.classList.toggle("off", !event.target.checked));
     });
+    this.shadowRoot.querySelector('input[name="notify_idle_close"]')?.addEventListener("change", (event) => {
+      this.shadowRoot.querySelectorAll("[data-idle-close-row]").forEach((row) =>
+        row.classList.toggle("off", !event.target.checked));
+    });
     this.shadowRoot.querySelector('input[name="dnd_enabled"]')?.addEventListener("change", (event) => {
       this.shadowRoot.querySelectorAll("[data-quiet-behaviour]").forEach((row) =>
         row.classList.toggle("off", !event.target.checked));
@@ -2300,6 +2307,9 @@ class NSPanelCompanionPanel extends HTMLElement {
     const everyChoices = [[0, "Never"], [30, "Every 30 seconds"], [60, "Every minute"], [120, "Every 2 minutes"], [300, "Every 5 minutes"]];
     const timesChoices = [[3, "3 times"], [5, "5 times"], [10, "10 times"], [0, "Until answered"]];
     const important = kind("important", { sound: "notify_alert", volume: 80, repeat_every: 0, repeat_times: 3 });
+    const idleClose = block.idle_close ?? true;
+    const idleSeconds = Number(block.idle_close_seconds ?? 60);
+    const sync = block.sync ?? true;
     const choice = (label, name, value, options) => `<label>${label}<select name="${name}" form="panel-general">${options.map(([v, text]) => `<option value="${v}" ${Number(value) === v ? "selected" : ""}>${text}</option>`).join("")}</select></label>`;
     const dnd = { enabled: false, from: "22:00", to: "07:00", ...(block.dnd || {}) };
     const off = dnd.enabled ? "" : " off";
@@ -2332,6 +2342,12 @@ class NSPanelCompanionPanel extends HTMLElement {
           <small>While it is unanswered, its sound plays again; the sheet stays on screen. GOT IT or LATER stops it.</small>
           <label class="quiet-behaviour${off}" data-quiet-behaviour>During quiet hours<span class="fixed-setting">Always rings</span></label>
           <small>Important notifications ignore quiet hours &mdash; that is what they are for. Send routine news as a normal notification.</small>
+        </fieldset>
+        <fieldset class="notifications" aria-label="Notification screens"><div class="band-label">Notification screens</div>
+          <label class="check"><input name="notify_idle_close" form="panel-general" type="checkbox" ${idleClose ? "checked" : ""}> Close when idle</label>
+          <label class="idle-close-row${idleClose ? "" : " off"}" data-idle-close-row>After, seconds<input name="notify_idle_close_seconds" form="panel-general" type="number" min="15" max="300" value="${idleSeconds}"><small>15–300. The list, an opened notification and an important one close, and the panel is back on its page. An important one stays unread, as with LATER.</small></label>
+          <label class="check"><input name="notify_sync" form="panel-general" type="checkbox" ${sync ? "checked" : ""}> Sync read and deleted with other panels</label>
+          <small>Reading, marking unread or deleting a notification here does the same on every other panel with this on.</small>
         </fieldset>
         <fieldset class="notifications" aria-label="Quiet hours"><div class="band-label">Quiet hours</div>
           <label class="check"><input name="dnd_enabled" form="panel-general" type="checkbox" ${dnd.enabled ? "checked" : ""}> Quiet hours</label>
@@ -3305,6 +3321,8 @@ select { appearance:none; padding-right:30px; background-image:linear-gradient(t
 .quiet-behaviour.off { color:var(--disabled); }
 .quiet-behaviour.off .select-field, .quiet-behaviour.off .fixed-setting { color:var(--disabled); }
 .auto-answer-row.off { color:var(--disabled); }
+.idle-close-row.off { color:var(--disabled); }
+.idle-close-row.off input { color:var(--disabled); }
 .auto-answer-row.off .select-field, .auto-answer-row.off input { color:var(--disabled); }
 .hours { display:flex; flex-wrap:wrap; gap:var(--s4); align-items:end; }
 .hours > label { display:flex; flex-direction:column; gap:6px; min-width:0;

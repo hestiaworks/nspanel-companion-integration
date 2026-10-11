@@ -356,6 +356,16 @@ class SettingsAreActuallySaved(unittest.TestCase):
         self.assertEqual([], missing, "settings that would silently not save")
         self.assertIn("notifications: structuredClone(this.editor.layout.notifications", source)
 
+    def test_idle_close_and_sync_are_offered_and_saved(self):
+        source = self.PANEL.read_text()
+        block = self._block("notifications")
+        for name in ("notify_idle_close", "notify_idle_close_seconds", "notify_sync"):
+            with self.subTest(name=name):
+                self.assertIn(f'name="{name}"', block)
+        self.assertIn('idle_close: values.get("notify_idle_close") === "on"', source)
+        self.assertIn('sync: values.get("notify_sync") === "on"', source)
+        self.assertIn('min="15" max="300"', block)
+
     def test_a_sound_picker_offers_only_its_own_category(self):
         block = self._block("notifications")
         for kind, sounds in (("doorbell", "RING_SOUNDS"), ("intercom", "RING_SOUNDS"),
