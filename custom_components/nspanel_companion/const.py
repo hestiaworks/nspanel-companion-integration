@@ -11,6 +11,7 @@ DATA_PANEL_SOCKETS = "panel_sockets"
 DATA_TEST_CALLS = "test_calls"
 # One call book for the whole integration: who is in a call with whom.
 DATA_CALL_BOOK = "call_book"
+DATA_NOTIFICATION_SYNC = "notification_sync"
 DATA_SCRYPTED_DISCOVERY = "scrypted_discovery"
 DATA_PANEL_DISCOVERY = "panel_discovery"
 STORAGE_KEY = f"{DOMAIN}.panels"

@@ -68,5 +68,27 @@ class Replay(unittest.TestCase):
                          log.replay(now=sync.REPLAY_SECONDS + 1))
 
 
+
+class WebsocketWiring(unittest.TestCase):
+    """The handler cannot run without Home Assistant; its wiring is read instead."""
+
+    SOURCE = (Path(__file__).parents[1]
+              / "custom_components/nspanel_companion/http.py").read_text()
+
+    def test_the_message_is_handled_before_the_call_service_fallthrough(self):
+        handled = self.SOURCE.index('data.get("type") == "notification_sync"')
+        fallthrough = self.SOURCE.index('data.get("type") != "call_service"')
+        self.assertLess(handled, fallthrough)
+
+    def test_it_is_forwarded_only_to_the_audience_and_recorded(self):
+        branch = self.SOURCE[self.SOURCE.index('data.get("type") == "notification_sync"'):]
+        branch = branch[:branch.index("continue")]
+        self.assertIn("sync_on(registry.layout(panel_id))", branch)
+        self.assertIn("sync_log.record(", branch)
+        self.assertIn("sync_audience(panel_id", branch)
+
+    def test_a_connecting_panel_is_sent_the_replay(self):
+        self.assertIn('"type": "notification_sync_replay"', self.SOURCE)
+
 if __name__ == "__main__":
     unittest.main()
