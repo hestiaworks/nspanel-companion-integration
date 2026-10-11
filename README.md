@@ -106,6 +106,10 @@ volume (doorbell, intercom, notification, important notification), how long a
 banner stays, whether an unread or unanswered one repeats, and quiet hours —
 when doorbell, intercom and normal notifications can be set to ring, show
 silently or go straight to the list. Important notifications always ring. Its
+**Notification screens** settings close the list, an opened notification and an
+important one after they are left untouched (an important one stays unread, as
+with LATER), and sync read, unread and deleted with the other panels that have
+sync on — read it in one room and it is read everywhere. Its
 **Test on this panel** buttons send each kind to the real panel, and **On panel**
 plays a sound on the panel's own speaker.
 
