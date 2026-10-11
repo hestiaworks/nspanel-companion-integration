@@ -365,6 +365,8 @@ class SettingsAreActuallySaved(unittest.TestCase):
         self.assertIn('idle_close: values.get("notify_idle_close") === "on"', source)
         self.assertIn('sync: values.get("notify_sync") === "on"', source)
         self.assertIn('min="15" max="300"', block)
+        # An emptied box reads as the default, not as 0.
+        self.assertIn('Number(values.get("notify_idle_close_seconds") || 60)', source)
 
     def test_a_sound_picker_offers_only_its_own_category(self):
         block = self._block("notifications")

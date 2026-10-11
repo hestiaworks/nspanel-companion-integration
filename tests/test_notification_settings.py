@@ -179,6 +179,14 @@ class IdleCloseAndSync(unittest.TestCase):
             with self.subTest(value=bad), self.assertRaises(ValueError):
                 notifications.normalize_notifications({"idle_close_seconds": bad}, {}, {})
 
+    def test_an_unusable_time_is_ignored_while_idle_close_is_off(self):
+        # Greyed out in the editor; it must not stop the rest from saving.
+        for bad in ("", None, 5):
+            with self.subTest(value=bad):
+                block = notifications.normalize_notifications(
+                    {"idle_close": False, "idle_close_seconds": bad}, {}, {})
+                self.assertEqual(60, block["idle_close_seconds"])
+
     def test_the_bounds_themselves_are_allowed(self):
         for good in (15, 300):
             block = notifications.normalize_notifications({"idle_close_seconds": good}, {}, {})

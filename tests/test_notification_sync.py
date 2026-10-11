@@ -82,13 +82,26 @@ class WebsocketWiring(unittest.TestCase):
 
     def test_it_is_forwarded_only_to_the_audience_and_recorded(self):
         branch = self.SOURCE[self.SOURCE.index('data.get("type") == "notification_sync"'):]
-        branch = branch[:branch.index("continue")]
+        branch = branch[:branch.index('data.get("type") != "call_service"')]
         self.assertIn("sync_on(registry.layout(panel_id))", branch)
         self.assertIn("sync_log.record(", branch)
         self.assertIn("sync_audience(panel_id", branch)
 
     def test_a_connecting_panel_is_sent_the_replay(self):
         self.assertIn('"type": "notification_sync_replay"', self.SOURCE)
+
+    def test_the_replay_is_sent_even_when_empty(self):
+        # The panel sends what it did while offline only once the replay is
+        # in, so an empty replay must still arrive to say so.
+        connect = self.SOURCE[self.SOURCE.index("sync_log.replay("):]
+        connect = connect[:connect.index("try:")]
+        self.assertNotIn("if missed", connect)
+
+    def test_a_malformed_message_is_logged_and_does_not_reply(self):
+        branch = self.SOURCE[self.SOURCE.index('data.get("type") == "notification_sync"'):]
+        branch = branch[:branch.index('data.get("type") != "call_service"')]
+        self.assertIn("except ValueError", branch)
+        self.assertIn("registry.record_event(", branch)
 
 if __name__ == "__main__":
     unittest.main()

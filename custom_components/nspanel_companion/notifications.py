@@ -204,8 +204,17 @@ def normalize_notifications(
     # Both on by default: a list left open on a wall, and the same news
     # unread on three panels, are the two things these exist to stop.
     block["idle_close"] = bool(raw.get("idle_close", True))
-    block["idle_close_seconds"] = _choice_range(
-        raw.get("idle_close_seconds", 60), IDLE_CLOSE_SECONDS, "Idle close")
+    seconds = raw.get("idle_close_seconds")
+    if seconds in (None, ""):
+        seconds = 60
+    try:
+        block["idle_close_seconds"] = _choice_range(seconds, IDLE_CLOSE_SECONDS, "Idle close")
+    except ValueError:
+        # A time for a feature that is switched off must not stop the rest
+        # of the layout from saving; it is greyed out in the editor.
+        if block["idle_close"]:
+            raise
+        block["idle_close_seconds"] = 60
     block["sync"] = bool(raw.get("sync", True))
     return block
 

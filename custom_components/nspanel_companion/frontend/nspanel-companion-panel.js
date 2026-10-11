@@ -513,7 +513,7 @@ class NSPanelCompanionPanel extends HTMLElement {
           to: String(values.get("dnd_to") || "07:00"),
         },
         idle_close: values.get("notify_idle_close") === "on",
-        idle_close_seconds: Number(values.get("notify_idle_close_seconds") ?? 60),
+        idle_close_seconds: Number(values.get("notify_idle_close_seconds") || 60),
         sync: values.get("notify_sync") === "on",
       },
       intercom: {

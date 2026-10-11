@@ -383,10 +383,13 @@ class PanelWebSocketView(HomeAssistantView):
         # A panel back from a Wi-Fi drop may still hold, unread, something
         # another panel dealt with meanwhile. Ids it does not have are
         # ignored there, so replaying what it already applied does nothing.
+        # Sent even when empty: the panel holds back what it did while
+        # offline until the replay is in, so the replay cannot undo it.
         if sync_on(registry.layout(panel_id)):
-            missed = sync_log.replay(time.time())
-            if missed:
-                await send_quietly(socket, {"type": "notification_sync_replay", "actions": missed})
+            await send_quietly(socket, {
+                "type": "notification_sync_replay",
+                "actions": sync_log.replay(time.time()),
+            })
         try:
             async for message in socket:
                 if message.type != WSMsgType.TEXT:
@@ -522,7 +525,16 @@ class PanelWebSocketView(HomeAssistantView):
                         # layout each time, since the setting can change
                         # while the panel stays connected.
                         if sync_on(registry.layout(panel_id)):
-                            action, ids = parse_sync(data)
+                            try:
+                                action, ids = parse_sync(data)
+                            except ValueError as err:
+                                # Dropped, not answered: the panel expects no
+                                # reply, and its event list is where a
+                                # misbehaving panel gets noticed.
+                                registry.record_event(
+                                    panel_id, f"Ignored a notification sync message: {err}", "warn",
+                                )
+                                continue
                             sync_log.record(action, ids, time.time())
                             for other in sync_audience(panel_id, list(sockets), registry.layout):
                                 await tell(other, {"type": "notification_sync", "action": action, "ids": ids})
