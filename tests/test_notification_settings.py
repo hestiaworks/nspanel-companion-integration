@@ -156,5 +156,34 @@ class Layout(unittest.TestCase):
         self.assertEqual(20, normalized["intercom"]["ring_volume"])
 
 
+
+
+class IdleCloseAndSync(unittest.TestCase):
+    """Closing the notification screens when idle, and sync between panels."""
+
+    def test_an_older_layout_gets_both_on(self):
+        block = notifications.normalize_notifications({}, {}, {})
+        self.assertTrue(block["idle_close"])
+        self.assertEqual(60, block["idle_close_seconds"])
+        self.assertTrue(block["sync"])
+
+    def test_both_can_be_switched_off(self):
+        block = notifications.normalize_notifications(
+            {"idle_close": False, "idle_close_seconds": 120, "sync": False}, {}, {})
+        self.assertFalse(block["idle_close"])
+        self.assertEqual(120, block["idle_close_seconds"])
+        self.assertFalse(block["sync"])
+
+    def test_the_idle_time_is_bounded(self):
+        for bad in (14, 301, "soon"):
+            with self.subTest(value=bad), self.assertRaises(ValueError):
+                notifications.normalize_notifications({"idle_close_seconds": bad}, {}, {})
+
+    def test_the_bounds_themselves_are_allowed(self):
+        for good in (15, 300):
+            block = notifications.normalize_notifications({"idle_close_seconds": good}, {}, {})
+            self.assertEqual(good, block["idle_close_seconds"])
+
+
 if __name__ == "__main__":
     unittest.main()

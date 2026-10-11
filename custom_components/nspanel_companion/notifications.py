@@ -69,6 +69,8 @@ BANNER_SECONDS = (3, 30)
 REPEAT_EVERY = (0, 30, 60, 120, 300)
 #: How many times it rings again; 0 is until it is answered.
 REPEAT_TIMES = (0, 3, 5, 10)
+#: How long a notification screen may stay untouched before it closes, in seconds.
+IDLE_CLOSE_SECONDS = (15, 300)
 DND_DEFAULT = {"enabled": False, "from": "22:00", "to": "07:00"}
 
 _SOUNDS_FOR = {
@@ -199,6 +201,12 @@ def normalize_notifications(
         "from": clock(dnd["from"], "do-not-disturb start"),
         "to": clock(dnd["to"], "do-not-disturb end"),
     }
+    # Both on by default: a list left open on a wall, and the same news
+    # unread on three panels, are the two things these exist to stop.
+    block["idle_close"] = bool(raw.get("idle_close", True))
+    block["idle_close_seconds"] = _choice_range(
+        raw.get("idle_close_seconds", 60), IDLE_CLOSE_SECONDS, "Idle close")
+    block["sync"] = bool(raw.get("sync", True))
     return block
 
 
