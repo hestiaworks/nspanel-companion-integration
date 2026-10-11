@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
+import hashlib
 import uuid
 
 import voluptuous as vol
@@ -40,10 +41,26 @@ _PAYLOAD = vol.Schema(
 )
 
 
-def payload(data: dict[str, Any]) -> dict[str, Any]:
+def shared_id(context_id: str | None, data: dict[str, Any]) -> str | None:
+    """One id for one notification, however many panels it reaches.
+
+    notify.send_message calls each target entity separately, so an id made
+    per call would differ on every panel, and reading it on one could not
+    clear it on the others. Every entity in one call shares the call's
+    context; the importance and text keep apart two different notifications
+    sent from the same automation run.
+    """
+    if not context_id:
+        return None
+    key = "|".join([context_id, str(data.get("importance", "normal")),
+                    str(data.get("title", "")), str(data.get("message", ""))])
+    return hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
+def payload(data: dict[str, Any], notification_id: str | None = None) -> dict[str, Any]:
     """What a panel receives, validated, with an id and the time it was sent."""
     value = _PAYLOAD(dict(data))
-    value["id"] = uuid.uuid4().hex
+    value["id"] = notification_id or uuid.uuid4().hex
     value["sent_at"] = datetime.now(UTC).isoformat()
     return value
 

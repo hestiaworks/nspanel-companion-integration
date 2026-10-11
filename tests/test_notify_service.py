@@ -153,5 +153,29 @@ class Deliver(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], hall.sent)
 
 
+
+class SharedId(unittest.TestCase):
+    """notify.send_message reaches each panel's entity separately; the id must not differ."""
+
+    def test_one_call_gives_every_panel_the_same_id(self):
+        data = {"message": "Leak", "title": "Kitchen", "importance": "important"}
+        self.assertEqual(notify_service.shared_id("ctx1", data), notify_service.shared_id("ctx1", dict(data)))
+
+    def test_a_different_message_in_the_same_run_is_a_different_notification(self):
+        self.assertNotEqual(notify_service.shared_id("ctx1", {"message": "a"}),
+                            notify_service.shared_id("ctx1", {"message": "b"}))
+
+    def test_normal_and_important_in_one_call_stay_apart(self):
+        self.assertNotEqual(
+            notify_service.shared_id("ctx1", {"message": "a", "importance": "normal"}),
+            notify_service.shared_id("ctx1", {"message": "a", "importance": "important"}))
+
+    def test_without_a_context_it_is_random(self):
+        self.assertIsNone(notify_service.shared_id(None, {"message": "a"}))
+
+    def test_a_given_id_is_used(self):
+        self.assertEqual("abc", notify_service.payload({"message": "a"}, notification_id="abc")["id"])
+
+
 if __name__ == "__main__":
     unittest.main()

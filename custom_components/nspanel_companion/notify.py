@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import PanelEntity, async_setup_panel_platform
-from .notify_service import deliver, payload
+from .notify_service import deliver, payload, shared_id
 
 
 async def async_setup_entry(
@@ -35,11 +35,14 @@ class _PanelNotify(PanelEntity, NotifyEntity):
     async def _deliver(self, message: str, title: str | None, *, importance: str) -> None:
         # Cut to the action's limits rather than failing: a blueprint's long
         # title should not stop the automation that sent it.
-        await deliver(self.hass, [self._panel_id], payload({
+        data = {
             "message": (message or " ")[:1000],
             "title": (title or "")[:120],
             "importance": importance,
-        }))
+        }
+        context = self._context
+        await deliver(self.hass, [self._panel_id],
+                      payload(data, shared_id(context.id if context else None, data)))
 
 
 class PanelNotifications(_PanelNotify):
