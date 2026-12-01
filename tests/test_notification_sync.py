@@ -69,39 +69,92 @@ class Replay(unittest.TestCase):
 
 
 
-class WebsocketWiring(unittest.TestCase):
-    """The handler cannot run without Home Assistant; its wiring is read instead."""
+class Handler(unittest.IsolatedAsyncioTestCase):
+    """A panel's notification_sync message, as the panel socket hands it on."""
 
-    SOURCE = (Path(__file__).parents[1]
-              / "custom_components/nspanel_companion/http.py").read_text()
+    def setUp(self):
+        self.layouts = {"lr": layout(), "office": layout(), "hall": layout(), "bed": layout(False)}
+        self.told = []
+        self.events = []
+        self.log = sync.SyncLog()
 
-    def test_the_message_is_handled_before_the_call_service_fallthrough(self):
-        handled = self.SOURCE.index('data.get("type") == "notification_sync"')
-        fallthrough = self.SOURCE.index('data.get("type") != "call_service"')
-        self.assertLess(handled, fallthrough)
+    async def tell(self, target, message):
+        self.told.append((target, message))
 
-    def test_it_is_forwarded_only_to_the_audience_and_recorded(self):
-        branch = self.SOURCE[self.SOURCE.index('data.get("type") == "notification_sync"'):]
-        branch = branch[:branch.index('data.get("type") != "call_service"')]
-        self.assertIn("sync_on(registry.layout(panel_id))", branch)
-        self.assertIn("sync_log.record(", branch)
-        self.assertIn("sync_audience(panel_id", branch)
+    async def handle(self, data, sender="lr", connected=("lr", "office", "bed")):
+        await sync.handle(
+            data, sender,
+            layout_of=self.layouts.get,
+            connected=list(connected),
+            log=self.log,
+            tell=self.tell,
+            record_event=lambda *event: self.events.append(event),
+            now=1000.0,
+        )
 
-    def test_a_connecting_panel_is_sent_the_replay(self):
-        self.assertIn('"type": "notification_sync_replay"', self.SOURCE)
+    async def test_it_is_forwarded_to_the_other_sharing_panels_and_recorded(self):
+        await self.handle({"type": "notification_sync", "action": "read", "ids": ["n1"]})
+        self.assertEqual(
+            [("office", {"type": "notification_sync", "action": "read", "ids": ["n1"]})], self.told)
+        self.assertEqual([{"action": "read", "ids": ["n1"]}], self.log.replay(now=1001))
+        self.assertEqual([], self.events)
+
+    async def test_only_connected_panels_hear_it(self):
+        await self.handle({"type": "notification_sync", "action": "delete", "ids": ["n1"]},
+                          connected=("lr",))
+        self.assertEqual([], self.told)
+        # Still recorded: the others catch up from the replay when they connect.
+        self.assertEqual([{"action": "delete", "ids": ["n1"]}], self.log.replay(now=1001))
+
+    async def test_a_panel_that_does_not_share_is_ignored(self):
+        await self.handle({"type": "notification_sync", "action": "read", "ids": ["n1"]}, sender="bed")
+        self.assertEqual([], self.told)
+        self.assertEqual([], self.log.replay(now=1001))
+
+    async def test_a_malformed_message_is_logged_not_forwarded(self):
+        await self.handle({"type": "notification_sync", "action": "archive", "ids": ["n1"]})
+        self.assertEqual([], self.told)
+        self.assertEqual([], self.log.replay(now=1001))
+        [(panel, message, level)] = self.events
+        self.assertEqual(("lr", "warn"), (panel, level))
+        self.assertIn("Ignored a notification sync message", message)
+
+
+class ReplayOnConnect(unittest.TestCase):
+    def test_a_sharing_panel_is_sent_what_it_missed(self):
+        log = sync.SyncLog()
+        log.record("read", ["n1"], now=0)
+        self.assertEqual(
+            {"type": "notification_sync_replay", "actions": [{"action": "read", "ids": ["n1"]}]},
+            sync.replay_message(layout(), log, now=1),
+        )
 
     def test_the_replay_is_sent_even_when_empty(self):
         # The panel sends what it did while offline only once the replay is
         # in, so an empty replay must still arrive to say so.
-        connect = self.SOURCE[self.SOURCE.index("sync_log.replay("):]
-        connect = connect[:connect.index("try:")]
-        self.assertNotIn("if missed", connect)
+        self.assertEqual({"type": "notification_sync_replay", "actions": []},
+                         sync.replay_message(layout(), sync.SyncLog(), now=1))
 
-    def test_a_malformed_message_is_logged_and_does_not_reply(self):
-        branch = self.SOURCE[self.SOURCE.index('data.get("type") == "notification_sync"'):]
-        branch = branch[:branch.index('data.get("type") != "call_service"')]
-        self.assertIn("except ValueError", branch)
-        self.assertIn("registry.record_event(", branch)
+    def test_a_panel_that_does_not_share_is_sent_nothing(self):
+        self.assertIsNone(sync.replay_message(layout(False), sync.SyncLog(), now=1))
+
+
+class Wiring(unittest.TestCase):
+    """The panel socket needs aiohttp, which the tests do not have; that it
+    hands these on is all that is left to read from its source."""
+
+    SOURCE = (Path(__file__).parents[1]
+              / "custom_components/nspanel_companion/http.py").read_text()
+
+    def test_the_message_goes_to_the_handler_before_the_call_service_fallthrough(self):
+        handled = self.SOURCE.index('data.get("type") == "notification_sync"')
+        fallthrough = self.SOURCE.index('data.get("type") != "call_service"')
+        self.assertLess(handled, fallthrough)
+        self.assertIn("await handle_sync(", self.SOURCE[handled:fallthrough])
+
+    def test_a_connecting_panel_is_offered_the_replay(self):
+        self.assertIn("sync_replay_message(registry.layout(panel_id)", self.SOURCE)
+
 
 if __name__ == "__main__":
     unittest.main()

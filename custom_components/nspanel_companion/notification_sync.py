@@ -9,7 +9,7 @@ a panel that dropped off Wi-Fi catch up when it comes back.
 from __future__ import annotations
 
 from collections import deque
-from typing import Any, Callable, Iterable
+from typing import Any, Awaitable, Callable, Iterable
 
 ACTIONS = ("read", "unread", "delete")
 #: Ids in one message. A panel keeps twenty; this is a guard, not a limit anyone meets.
@@ -66,3 +66,44 @@ class SyncLog:
             for at, action, ids in self._entries
             if now - at <= REPLAY_SECONDS
         ]
+
+
+def replay_message(layout: dict[str, Any] | None, log: SyncLog, now: float) -> dict[str, Any] | None:
+    """What a connecting panel is sent, or None when it does not share.
+
+    Sent even when empty: the panel holds back what it did while offline
+    until the replay is in, so the replay cannot undo it.
+    """
+    if not sync_on(layout):
+        return None
+    return {"type": "notification_sync_replay", "actions": log.replay(now)}
+
+
+async def handle(
+    data: dict[str, Any],
+    sender: str,
+    *,
+    layout_of: Callable[[str], dict[str, Any] | None],
+    connected: Iterable[str],
+    log: SyncLog,
+    tell: Callable[[str, dict[str, Any]], Awaitable[None]],
+    record_event: Callable[[str, str, str], None],
+    now: float,
+) -> None:
+    """A panel's read, unread or delete: the same on every other panel that shares.
+
+    The sender's layout is read each time, since the setting can change
+    while the panel stays connected. A malformed message is dropped, not
+    answered: the panel expects no reply, and its event list is where a
+    misbehaving panel gets noticed.
+    """
+    if not sync_on(layout_of(sender)):
+        return
+    try:
+        action, ids = parse(data)
+    except ValueError as err:
+        record_event(sender, f"Ignored a notification sync message: {err}", "warn")
+        return
+    log.record(action, ids, now)
+    for other in audience(sender, connected, layout_of):
+        await tell(other, {"type": "notification_sync", "action": action, "ids": ids})

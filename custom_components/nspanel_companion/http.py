@@ -13,7 +13,7 @@ from homeassistant.core import callback
 from .pairing import PairingManager
 from .history import RANGE_BUCKETS, bucket, bucket_bounds, summarise
 from .intercom import CallBook, enabled_for, roster_audience, send_quietly, visible_layout
-from .notification_sync import SyncLog, audience as sync_audience, parse as parse_sync, sync_on
+from .notification_sync import SyncLog, handle as handle_sync, replay_message as sync_replay_message
 from .const import DATA_TEST_CALLS, DATA_CALL_BOOK, DATA_NOTIFICATION_SYNC, DATA_PANEL_SOCKETS, DATA_PAIRINGS, DATA_WEBSOCKET_REGISTERED, DATA_SCHEDULES, DOMAIN
 from .registry import PanelRegistry
 from .permissions import allowed_entity_ids, service_allowed
@@ -383,13 +383,10 @@ class PanelWebSocketView(HomeAssistantView):
         # A panel back from a Wi-Fi drop may still hold, unread, something
         # another panel dealt with meanwhile. Ids it does not have are
         # ignored there, so replaying what it already applied does nothing.
-        # Sent even when empty: the panel holds back what it did while
-        # offline until the replay is in, so the replay cannot undo it.
-        if sync_on(registry.layout(panel_id)):
-            await send_quietly(socket, {
-                "type": "notification_sync_replay",
-                "actions": sync_log.replay(time.time()),
-            })
+        # Sent even when empty, to a panel that shares.
+        replay = sync_replay_message(registry.layout(panel_id), sync_log, time.time())
+        if replay is not None:
+            await send_quietly(socket, replay)
         try:
             async for message in socket:
                 if message.type != WSMsgType.TEXT:
@@ -521,23 +518,16 @@ class PanelWebSocketView(HomeAssistantView):
                         continue
                     if data.get("type") == "notification_sync":
                         # Read, unread or deleted here: the same on every
-                        # other panel that shares. Read from the stored
-                        # layout each time, since the setting can change
-                        # while the panel stays connected.
-                        if sync_on(registry.layout(panel_id)):
-                            try:
-                                action, ids = parse_sync(data)
-                            except ValueError as err:
-                                # Dropped, not answered: the panel expects no
-                                # reply, and its event list is where a
-                                # misbehaving panel gets noticed.
-                                registry.record_event(
-                                    panel_id, f"Ignored a notification sync message: {err}", "warn",
-                                )
-                                continue
-                            sync_log.record(action, ids, time.time())
-                            for other in sync_audience(panel_id, list(sockets), registry.layout):
-                                await tell(other, {"type": "notification_sync", "action": action, "ids": ids})
+                        # other panel that shares.
+                        await handle_sync(
+                            data, panel_id,
+                            layout_of=registry.layout,
+                            connected=list(sockets),
+                            log=sync_log,
+                            tell=tell,
+                            record_event=registry.record_event,
+                            now=time.time(),
+                        )
                         continue
                     if data.get("type") != "call_service":
                         raise ValueError("Unsupported panel message")
