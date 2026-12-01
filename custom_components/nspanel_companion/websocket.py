@@ -561,6 +561,9 @@ async def _ring_test_call(hass: HomeAssistant, panel_id: str, intercom: dict[str
         "name": "Test call",
         "ring": intercom.get("ring", "off"),
         "ring_volume": intercom.get("ring_volume", 70),
+        # A panel set to answer by itself would otherwise answer this one,
+        # and the test would never show the ringing screen.
+        "test": True,
     })
 
     async def end(_now) -> None:

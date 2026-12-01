@@ -2,12 +2,49 @@
 
 from pathlib import Path
 import sys
+import types
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from integration_module import load  # noqa: E402
+from integration_module import load  # noqa: E402 - registers the package
+import test_registry  # noqa: E402,F401 - installs the Home Assistant stubs
 
 notifications = load("notifications")
+
+
+def _stub(name: str, **attrs) -> types.ModuleType:
+    module = sys.modules.setdefault(name, types.ModuleType(name))
+    for key, value in attrs.items():
+        if not hasattr(module, key):
+            setattr(module, key, value)
+    parent, _, child = name.rpartition(".")
+    if parent in sys.modules:
+        setattr(sys.modules[parent], child, module)
+    return module
+
+
+# What websocket.py needs beyond the shared stubs. The decorators pass the
+# handler through, so a handler is a plain coroutine here.
+_passthrough = lambda *_a, **_k: (lambda handler: handler)  # noqa: E731
+_stub("homeassistant.core", callback=lambda handler: handler, ServiceCall=object)
+_stub("homeassistant.helpers.entity_registry")
+_stub("homeassistant.components")
+_stub(
+    "homeassistant.components.websocket_api",
+    require_admin=lambda handler: handler,
+    async_response=lambda handler: handler,
+    websocket_command=_passthrough,
+    async_register_command=lambda *_a: None,
+)
+_stub("homeassistant.components.zeroconf")
+_stub("homeassistant.helpers.event", async_call_later=lambda *_a: None)
+_stub("homeassistant.helpers.network", get_url=lambda *_a, **_k: "http://192.0.2.76:8123")
+_stub("homeassistant.util")
+_stub("homeassistant.util.dt")
+_stub("zeroconf", ServiceStateChange=object)
+_stub("zeroconf.asyncio", AsyncServiceBrowser=object)
+
+websocket = load("websocket")
 
 
 class QuietHours(unittest.TestCase):
@@ -77,3 +114,34 @@ class Contract(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeSocket:
+    def __init__(self):
+        self.closed = False
+        self.sent = []
+
+    async def send_json(self, message):
+        self.sent.append(message)
+
+
+class TestCallMessage(unittest.IsolatedAsyncioTestCase):
+    """The panel is told a test call is a test, so auto-answer leaves it ringing."""
+
+    async def test_the_ring_is_marked_as_a_test(self):
+        socket = FakeSocket()
+        hass = types.SimpleNamespace(data={websocket.DOMAIN: {
+            websocket.DATA_PANEL_SOCKETS: {"living-room": socket},
+        }})
+        later = []
+        original = websocket.async_call_later
+        websocket.async_call_later = lambda _hass, delay, action: later.append(delay)
+        try:
+            await websocket._ring_test_call(hass, "living-room", {"ring": "chime_1", "ring_volume": 40})
+        finally:
+            websocket.async_call_later = original
+        [ring] = socket.sent
+        self.assertEqual("intercom_ring", ring["type"])
+        self.assertIs(True, ring["test"])
+        self.assertEqual(("chime_1", 40), (ring["ring"], ring["ring_volume"]))
+        self.assertEqual([notifications.TEST_CALL_SECONDS], later)
