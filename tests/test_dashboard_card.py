@@ -415,6 +415,44 @@ class Holding(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "node is not installed")
+class OfflineControls(unittest.TestCase):
+    """Greyed out is not enough: a keyboard could still reach and press them."""
+
+    PANEL = """
+      const el = make();
+      el.setConfig({ device_id: "dev" });
+      const hass = fakeHass([["binary_sensor.c", "connected"], ["switch.s", "screen"],
+        ["number.b", "brightness"], ["select.p", "page"], ["button.r", "restart_app"],
+        ["button.l", "reload_layout"]]);
+      hass.states["select.p"].attributes = { options: ["Home", "Lights"] };
+      hass.states["binary_sensor.c"].state = STATE;
+      el.hass = hass;
+      return el.html;
+    """
+
+    def html(self, state):
+        return drive(self.PANEL.replace("STATE", json.dumps(state)))
+
+    def test_offline_the_controls_are_inert_and_disabled(self):
+        import re
+        html = self.html("off")
+        self.assertRegex(html, r'<div class="controls" inert>')
+        tags = re.findall(r"<(?:input|select|button)\b[^>]*>", html)
+        self.assertEqual(5, len(tags), tags)
+        for tag in tags:
+            with self.subTest(tag=tag):
+                self.assertRegex(tag, r"\sdisabled[\s>]")
+
+    def test_online_they_work(self):
+        import re
+        html = self.html("on")
+        self.assertNotIn("inert", html)
+        for tag in re.findall(r"<(?:input|select|button)\b[^>]*>", html):
+            with self.subTest(tag=tag):
+                self.assertNotRegex(tag, r"\sdisabled[\s>]")
+
+
+@unittest.skipUnless(NODE, "node is not installed")
 class HistoryFollowsTheEntities(unittest.TestCase):
     def test_enabling_a_reading_fetches_its_history_at_once(self):
         result = drive("""

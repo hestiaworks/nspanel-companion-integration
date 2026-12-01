@@ -375,6 +375,8 @@ export class NSPanelCompanionCard extends Base {
       return;
     }
     const offline = this._offline(roles);
+    // Greyed out is not enough: a keyboard would still reach the controls.
+    const off = offline ? " disabled" : "";
     const name = device.name_by_user || device.name || "Panel";
     const area = this._hass.areas?.[device.area_id]?.name;
     const sub = [area, device.sw_version].filter(Boolean).join(" · ");
@@ -387,7 +389,7 @@ export class NSPanelCompanionCard extends Base {
         <div class="head"><div class="who"><div class="name">${escapeHtml(name)}</div>${sub ? `<div class="sub">${escapeHtml(sub)}</div>` : ""}</div>${link}</div>
         ${this._readings(roles)}
         ${this._approach(roles)}
-        <div class="controls">${this._display(roles)}${this._page(roles)}${this._actions(roles)}</div>
+        <div class="controls"${offline ? " inert" : ""}>${this._display(roles, off)}${this._page(roles, off)}${this._actions(roles, off)}</div>
       </ha-card>`;
     this._bind(roles);
   }
@@ -427,31 +429,31 @@ export class NSPanelCompanionCard extends Base {
   }
 
   /** Screen on/off and brightness, each drawn only when its entity is enabled. */
-  _display(roles) {
+  _display(roles, off = "") {
     const screen = this._state(roles.screen);
     const level = this._state(roles.brightness);
     if (!screen && !level) return "";
     const percent = Math.round(Number(level?.state));
     const known = Number.isFinite(percent);
     return `<div class="row"><div class="label">Display</div>
-      ${screen ? `<input type="checkbox" id="display-on" aria-label="Screen on" ${screen.state === "on" ? "checked" : ""}>` : ""}
-      ${level ? `<input type="range" id="display-level" min="1" max="100" value="${known ? percent : 1}" aria-label="Brightness">
+      ${screen ? `<input type="checkbox" id="display-on" aria-label="Screen on" ${screen.state === "on" ? "checked" : ""}${off}>` : ""}
+      ${level ? `<input type="range" id="display-level" min="1" max="100" value="${known ? percent : 1}" aria-label="Brightness"${off}>
       <div class="pct" id="display-pct">${known ? `${percent}%` : "—"}</div>` : `<div class="grow"></div>`}</div>`;
   }
 
-  _page(roles) {
+  _page(roles, off = "") {
     const state = this._state(roles.page);
     if (!state) return "";
     const options = state.attributes?.options || [];
-    return `<div class="row"><div class="label">Page</div><select id="page" aria-label="Page">${options
+    return `<div class="row"><div class="label">Page</div><select id="page" aria-label="Page"${off}>${options
       .map((option) => `<option value="${escapeHtml(option)}" ${option === state.state ? "selected" : ""}>${escapeHtml(option)}</option>`)
       .join("")}</select></div>`;
   }
 
-  _actions(roles) {
+  _actions(roles, off = "") {
     const buttons = [];
-    if (roles.reload_layout) buttons.push(`<button type="button" id="reload">Reload layout</button>`);
-    if (roles.restart_app) buttons.push(`<button type="button" id="restart">Restart app</button>`);
+    if (roles.reload_layout) buttons.push(`<button type="button" id="reload"${off}>Reload layout</button>`);
+    if (roles.restart_app) buttons.push(`<button type="button" id="restart"${off}>Restart app</button>`);
     return buttons.length ? `<div class="actions">${buttons.join("")}</div>` : "";
   }
 
