@@ -141,6 +141,31 @@ class NSPanelCompanionPanel extends HTMLElement {
     // − / + on number boxes: once here, since the shadow root outlives every render.
     // A press steps once; held, it repeats after a pause, as on the heating pages.
     this.shadowRoot.addEventListener("pointerdown", (event) => this.holdStart(event));
+    // The press is handled on pointerdown; the click that follows would reach
+    // the box through its <label>, focus it and raise a phone's keyboard.
+    this.shadowRoot.addEventListener("click", (event) => {
+      if (event.target.closest?.(".stp > .sb")) event.preventDefault();
+    });
+    // What "unsaved" means here is "touched", not "differs": a field typed
+    // back to its old value still counts. Saying so is honest and cheap;
+    // diffing every control against the layout is neither. Added once, here:
+    // the shadow root outlives every render, and bind() runs on each.
+    this.shadowRoot.addEventListener("input", (event) => {
+      const target = event.target;
+      if (!this.editor || !target?.dataset) return;
+      const field = target.dataset.widgetField
+        ? `${target.dataset.pageId}.${target.dataset.widgetIndex}.${target.dataset.widgetField}`
+        : target.dataset.pageTitle !== undefined ? `page ${target.dataset.pageTitle} title`
+          : target.name || target.id;
+      if (!field) return;
+      this.markDirty(field);
+      if (this.editor.problem?.field === field) {
+        this.editor.problem = null;
+        target.closest(".stp")?.classList.remove("err");
+      }
+      if (target.type === "number") this.markStepperEnds(target);
+      this.refreshSaveBar();
+    });
     for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
       this.shadowRoot.addEventListener(type, () => this.holdStop(), true);
     }
@@ -1721,25 +1746,7 @@ class NSPanelCompanionPanel extends HTMLElement {
       }
       this.render();
     });
-    // What "unsaved" means here is "touched", not "differs": a field typed
-    // back to its old value still counts. Saying so is honest and cheap;
-    // diffing every control against the layout is neither.
     if (this.editor) {
-      const workspace = this.shadowRoot.querySelector("nav.tabs")?.parentNode;
-      workspace?.addEventListener("input", (event) => {
-        const target = event.target;
-        const field = target?.dataset?.widgetField
-          ? `${target.dataset.pageId}.${target.dataset.widgetIndex}.${target.dataset.widgetField}`
-          : target?.name || target?.id;
-        if (!field || !this.editor) return;
-        this.markDirty(field);
-        if (this.editor?.problem?.field === field) {
-          this.editor.problem = null;
-          target.closest(".stp")?.classList.remove("err");
-        }
-        if (target?.type === "number") this.markStepperEnds(target);
-        this.refreshSaveBar();
-      });
       // The bar is redrawn in place, so the problem button is reached through its bar.
       this.shadowRoot.querySelector(".app-bar")?.addEventListener("click", (event) => {
         if (event.target.closest("[data-goto-problem]")) this.gotoProblem();

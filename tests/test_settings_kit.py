@@ -147,6 +147,32 @@ class Wiring(unittest.TestCase):
         picker = picker[:picker.index('querySelectorAll("[data-widget-drag]")')]
         self.assertGreaterEqual(picker.count("this.markDirty("), 2)
 
+    def change_listener(self):
+        start = self.source.index("  constructor() {")
+        body = self.source[start:self.source.index("\n  }\n", start)]
+        self.assertIn('this.shadowRoot.addEventListener("input"', body)
+        return body
+
+    def test_the_change_listener_is_added_once(self):
+        # It used to be added in bind(), to the shadow root, which outlives
+        # every render: after N renders a keystroke redrew the bar N times.
+        self.change_listener()
+        bind = self.source[self.source.index("  bind() {"):]
+        bind = bind[:bind.index("\n  }\n")]
+        self.assertNotIn('addEventListener("input", (event) => {\n        const target', bind)
+        self.assertNotIn('nav.tabs")?.parentNode', bind)
+
+    def test_renaming_a_page_counts_as_a_change(self):
+        # The title box has no name, so it never counted; with Save waiting
+        # for a change, a renamed page could not be saved.
+        self.assertIn("dataset.pageTitle", self.change_listener())
+
+    def test_a_tap_on_less_or_more_does_not_reach_the_box(self):
+        # Inside a <label> the tap would focus the box and raise a phone's keyboard.
+        body = self.change_listener()
+        self.assertIn('this.shadowRoot.addEventListener("click"', body)
+        self.assertIn(".stp > .sb", body[body.index('addEventListener("click"'):])
+
     def test_a_problem_belongs_to_the_panel_being_edited(self):
         # Kept on the editor, it goes when the editor closes; on the element it
         # followed you into the next panel you opened.
