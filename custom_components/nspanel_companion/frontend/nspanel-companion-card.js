@@ -104,6 +104,38 @@ export function anchored(points, live, now) {
   return [...points, { t: now, v: live }];
 }
 
+/**
+ * Whether the user's clock is a 12-hour one, decided as Home Assistant does:
+ * their explicit choice, else what their language (or browser) uses.
+ */
+function twelveHour(locale) {
+  if (locale.time_format === "12") return true;
+  if (locale.time_format === "24") return false;
+  const language = locale.time_format === "system" ? undefined : locale.language;
+  return new Date(2023, 0, 1, 22).toLocaleTimeString(language, { hour: "numeric" }).includes("10");
+}
+
+/** A time of day in the user's Home Assistant locale; the browser's without one. */
+export function timeText(ms, locale) {
+  if (!locale?.language) return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const h12 = twelveHour(locale);
+  return new Date(ms).toLocaleTimeString(locale.language, {
+    hour: h12 ? "numeric" : "2-digit", minute: "2-digit", hourCycle: h12 ? "h12" : "h23",
+  });
+}
+
+// Home Assistant's number formats, as the locales that write them.
+const NUMBER_LOCALES = { comma_decimal: "en-US", decimal_comma: "de", space_comma: "fr", system: undefined };
+
+/** A number in the user's Home Assistant locale; the browser's without one. */
+export function numberText(value, locale) {
+  if (!locale?.language) return value.toLocaleString();
+  const format = locale.number_format;
+  if (format === "none") return new Intl.NumberFormat(locale.language, { useGrouping: false }).format(value);
+  const language = format in NUMBER_LOCALES ? NUMBER_LOCALES[format] : locale.language;
+  return value.toLocaleString(language);
+}
+
 /** "just now", "12 min ago", "3 h ago". */
 export function agoText(at, now) {
   const minutes = Math.floor((now - at) / 60000);
@@ -159,8 +191,6 @@ const STYLE = `
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
-const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 const Base = globalThis.HTMLElement ?? class {};
 
@@ -307,7 +337,7 @@ export class NSPanelCompanionCard extends Base {
     const area = this._hass.areas?.[device.area_id]?.name;
     const sub = [area, device.sw_version].filter(Boolean).join(" · ");
     const link = offline
-      ? `<div class="link"><span class="dot"></span>Offline since ${escapeHtml(clock(Date.parse(offline.last_changed)))}</div>`
+      ? `<div class="link"><span class="dot"></span>Offline since ${escapeHtml(timeText(Date.parse(offline.last_changed), this._hass.locale))}</div>`
       : roles.connected ? `<div class="link"><span class="dot"></span>Connected</div>` : "";
 
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
@@ -327,7 +357,8 @@ export class NSPanelCompanionCard extends Base {
     const points = anchored(this._history[id] || [], live, now);
     const path = sparkPath(points, 100, 40, now - HISTORY_HOURS * 3600 * 1000, now);
     const range = extremes(points);
-    const value = Number.isFinite(live) ? live.toLocaleString() : "—";
+    const locale = this._hass.locale;
+    const value = Number.isFinite(live) ? numberText(live, locale) : "—";
     const word = describe?.(live);
     return `<div class="reading">
       <div class="label">${unit === "dBm" ? "Wifi" : "Light"}</div>
@@ -335,7 +366,7 @@ export class NSPanelCompanionCard extends Base {
       ${word ? `<div class="word ${word.tone}">${word.word}</div>` : `<div class="word" aria-hidden="true">&nbsp;</div>`}
       ${path ? `<svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="${path} L100 40 L0 40 Z"></path><path class="line" d="${path}"></path></svg>`
         : `<div class="empty">No history yet</div>`}
-      ${range ? `<div class="extremes"><div>Min ${escapeHtml(range.min.v.toLocaleString())}<br>${clock(range.min.t)}</div><div>Max ${escapeHtml(range.max.v.toLocaleString())}<br>${clock(range.max.t)}</div></div>` : ""}
+      ${range ? `<div class="extremes"><div>Min ${escapeHtml(numberText(range.min.v, locale))}<br>${escapeHtml(timeText(range.min.t, locale))}</div><div>Max ${escapeHtml(numberText(range.max.v, locale))}<br>${escapeHtml(timeText(range.max.t, locale))}</div></div>` : ""}
     </div>`;
   }
 

@@ -131,6 +131,57 @@ class Ago(unittest.TestCase):
         )
 
 
+@unittest.skipUnless(NODE, "node is not installed")
+class Locale(unittest.TestCase):
+    """Times and numbers as the user set them in their Home Assistant profile."""
+
+    AT = "new Date(2026, 10, 30, 14, 5).getTime()"
+
+    def time(self, locale):
+        text = run(f"card.timeText({self.AT}, {json.dumps(locale)})")
+        return text.replace("\u202f", " ")
+
+    def test_a_24_hour_choice_wins_over_the_language(self):
+        self.assertEqual("14:05", self.time({"language": "en-US", "time_format": "24"}))
+
+    def test_a_12_hour_choice_wins_over_the_language(self):
+        # British English writes it lower-case; the clock is what matters.
+        self.assertEqual("2:05 pm", self.time({"language": "en-GB", "time_format": "12"}).lower())
+
+    def test_language_follows_the_languages_own_clock(self):
+        self.assertEqual("2:05 PM", self.time({"language": "en-US", "time_format": "language"}))
+        self.assertEqual("14:05", self.time({"language": "en-GB", "time_format": "language"}))
+
+    def test_no_locale_is_todays_browser_time(self):
+        self.assertEqual(
+            run(f"new Date({self.AT}).toLocaleTimeString([], {{ hour: '2-digit', minute: '2-digit' }})"),
+            run(f"card.timeText({self.AT}, undefined)"),
+        )
+
+    def test_numbers_follow_the_language(self):
+        self.assertEqual("1.234,5", run('card.numberText(1234.5, { language: "de", number_format: "language" })'))
+        self.assertEqual("1,234.5", run('card.numberText(1234.5, { language: "en", number_format: "language" })'))
+
+    def test_numbers_follow_an_explicit_format(self):
+        self.assertEqual("1.234,5", run('card.numberText(1234.5, { language: "en", number_format: "decimal_comma" })'))
+        self.assertEqual("1234.5", run('card.numberText(1234.5, { language: "en", number_format: "none" })'))
+
+    def test_no_locale_is_todays_number(self):
+        self.assertEqual(run("(1234.5).toLocaleString()"), run("card.numberText(1234.5, undefined)"))
+
+    def test_the_card_reads_the_locale_from_hass(self):
+        html = drive("""
+          const el = make();
+          el.setConfig({ device_id: "dev" });
+          const hass = fakeHass([["sensor.l", "ambient_light"]]);
+          hass.states["sensor.l"].state = "1234.5";
+          hass.locale = { language: "de", number_format: "language", time_format: "24" };
+          el.hass = hass;
+          return el.html;
+        """)
+        self.assertIn("1.234,5", html)
+
+
 class Registration(unittest.TestCase):
     def test_the_module_is_loaded_for_every_user(self):
         const = (ROOT / "const.py").read_text()
@@ -226,7 +277,7 @@ const pending = [];
 const make = () => {
   const el = new card.NSPanelCompanionCard();
   el.renders = 0;
-  el.attachShadow = () => { el.shadowRoot = { set innerHTML(v) { el.renders += 1; }, getElementById: () => null }; };
+  el.attachShadow = () => { el.shadowRoot = { set innerHTML(v) { el.renders += 1; el.html = v; }, getElementById: () => null }; };
   return el;
 };
 const settle = () => new Promise((done) => setTimeout(done, 0));
