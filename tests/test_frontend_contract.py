@@ -127,8 +127,9 @@ class FrontendContractTest(unittest.TestCase):
         # filled in as it saves — plus five for the talkback add-on: paired,
         # unpaired and asked about exactly like the updater, and a test that
         # plays a tone at the door — plus two for notifications: a test of
-        # each kind on a real panel, and a sound played on its speaker.
-        self.assertEqual(32, source.count("@websocket_api.require_admin"))
+        # each kind on a real panel, and a sound played on its speaker — plus
+        # one for Check now, which asks the updater to look at GitHub.
+        self.assertEqual(33, source.count("@websocket_api.require_admin"))
         self.assertNotIn("connection.require_admin()", source)
         self.assertIn('{"nspanel-companion", "probable-nspanel"}', source)
         self.assertIn('device.get("adb_state") == "device"', source)

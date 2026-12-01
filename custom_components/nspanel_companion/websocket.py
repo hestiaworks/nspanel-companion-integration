@@ -185,6 +185,23 @@ async def ws_updater_status(hass, connection, msg) -> None:
 
 @websocket_api.require_admin
 @websocket_api.async_response
+@websocket_api.websocket_command({vol.Required("type"): "nspanel_companion/updater/check"})
+async def ws_updater_check(hass, connection, msg) -> None:
+    """Check now: ask the updater to look at GitHub rather than its cache.
+
+    Never an error: what went wrong comes back in the release's `error`,
+    beside the version that is still being shown.
+    """
+    registry = _registry(hass)
+    await registry.async_check_release(refresh=True)
+    connection.send_result(msg["id"], {
+        "paired": registry.updater_public(),
+        "release": registry.release_public(),
+    })
+
+
+@websocket_api.require_admin
+@websocket_api.async_response
 @websocket_api.websocket_command({
     vol.Required("type"): "nspanel_companion/updater/pair",
     vol.Required("base_url"): str,
@@ -694,6 +711,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_panel_discovery)
     websocket_api.async_register_command(hass, ws_connect_discovered_panel)
     websocket_api.async_register_command(hass, ws_updater_status)
+    websocket_api.async_register_command(hass, ws_updater_check)
     websocket_api.async_register_command(hass, ws_autopair_updater)
     websocket_api.async_register_command(hass, ws_talkback_status)
     websocket_api.async_register_command(hass, ws_pair_talkback)

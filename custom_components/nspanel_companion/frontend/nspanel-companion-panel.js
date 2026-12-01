@@ -1171,6 +1171,18 @@ class NSPanelCompanionPanel extends HTMLElement {
       finally { this.busy = false; this.render(); }
     }
 
+  async checkRelease() {
+    // Asks GitHub now rather than the add-on's hourly cache. A refusal is
+    // not an error here: it comes back on the release, beside the version
+    // still being shown.
+    this.releaseChecking = true; this.render();
+    try {
+      const result = await this.call({ type: "nspanel_companion/updater/check" });
+      this.updater = { ...this.updater, ...result };
+    } catch (error) { this.error = error?.message || "Unable to check for a new version"; }
+    finally { this.releaseChecking = false; this.render(); }
+  }
+
   async unpairUpdater() {
     if (!confirm("Unpair the ADB updater service? No panel apps will be changed.")) return;
     this.busy = true; this.error = ""; this.render();
@@ -1438,6 +1450,7 @@ class NSPanelCompanionPanel extends HTMLElement {
       event.preventDefault(); this.pairUpdater(event.currentTarget);
     });
     this.shadowRoot.querySelector("#updater-unpair")?.addEventListener("click", () => this.unpairUpdater());
+    this.shadowRoot.querySelector("#release-check")?.addEventListener("click", () => this.checkRelease());
     this.shadowRoot.querySelector("#talkback-pair")?.addEventListener("submit", (event) => {
       event.preventDefault();
       this.pairTalkback(event.target);
@@ -2002,6 +2015,36 @@ class NSPanelCompanionPanel extends HTMLElement {
     </div>`;
   }
 
+  /**
+   * When GitHub was last asked, a button to ask it now, and — quietly — why
+   * the last ask failed. The version on screen stays; this says how old it is.
+   */
+  releaseCheck() {
+    const release = this.updater?.release || {};
+    const clock = (seconds) => {
+      const date = new Date(Number(seconds) * 1000);
+      const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+      return date.toDateString() === new Date().toDateString()
+        ? time : `${date.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+    };
+    const checked = release.checked_at ? `Checked ${clock(release.checked_at)}` : "Not checked yet";
+    let problem = "";
+    if (release.error) {
+      const reason = release.retry_after
+        ? `its limit for this network is used up; try again after ${clock(release.retry_after)}`
+        : String(release.error);
+      const shown = release.latest?.version && release.found_at
+        ? ` · showing the version found at ${clock(release.found_at)}` : "";
+      problem = `Couldn't check GitHub: ${reason}${shown}`;
+    }
+    const lines = [problem, release.note].filter(Boolean)
+      .map((line) => `<div class="sub">${escapeHtml(line)}</div>`).join("");
+    return `<div class="detail release-check">
+      <div class="grow"><div class="checked">${escapeHtml(checked)}</div>${lines}</div>
+      <button type="button" class="small" id="release-check" ${this.releaseChecking ? "disabled" : ""}>${this.releaseChecking ? "Checking…" : "Check now"}</button>
+    </div>`;
+  }
+
   talkbackService() {
       const paired = this.talkback?.paired;
       const head = `<div class="head"><span class="name">Doorbell talkback</span>
@@ -2053,6 +2096,7 @@ class NSPanelCompanionPanel extends HTMLElement {
     }
     return `<section class="service">${head}
       ${this.releaseNotice()}
+      ${this.releaseCheck()}
       <form class="detail" id="adb-discovery">
         <div class="grow"><input id="adb-subnet" name="subnet" value="192.0.2.0/24" pattern="[0-9./]+" required aria-label="Private subnet"></div>
         <button class="small" ${this.busy ? "disabled" : ""}>${this.busy ? "Working…" : "Scan subnet"}</button>
@@ -3100,6 +3144,8 @@ select { appearance:none; padding-right:30px; background-image:linear-gradient(t
 .status.update   { background:var(--accent-wash); color:var(--accent-ink); }
 .release-notice .sub { font:400 13px/1.5 var(--font); color:var(--muted); margin-top:2px; }
 .release-notice a { color:var(--accent-ink); text-decoration:none; white-space:nowrap; }
+.release-check .checked { font:400 13px/1.5 var(--font); color:var(--muted); }
+.release-check .sub { font:400 12px/1.5 var(--font); color:var(--muted); margin-top:2px; overflow-wrap:anywhere; }
 
 .dot { flex:none; width:8px; height:8px; border-radius:50%; background:var(--disabled); }
 .dot.on { background:var(--ok); }

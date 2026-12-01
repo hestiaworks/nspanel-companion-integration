@@ -100,7 +100,10 @@ class PanelRegistry:
         #: What the updater add-on last said is published, and when. Held in
         #: memory rather than stored: it is a cache of somebody else's fact,
         #: and a restart is the right moment to ask again.
-        self._release: dict[str, Any] = {"latest": None, "checked_at": None, "error": ""}
+        self._release: dict[str, Any] = {
+            "latest": None, "checked_at": None, "found_at": None,
+            "error": "", "retry_after": None, "note": "",
+        }
         #: When a look was last attempted, successful or not, so a paired
         #: updater that has never answered can be asked again without the
         #: admin page turning into a retry loop against a stopped add-on.
@@ -442,8 +445,12 @@ class PanelRegistry:
             and time.monotonic() - self._release_attempt > retry_after
         )
 
-    async def async_check_release(self) -> dict[str, Any]:
+    async def async_check_release(self, refresh: bool = False) -> dict[str, Any]:
         """Ask the updater add-on what is published.
+
+        `refresh` is the owner pressing "Check now": the add-on then asks
+        GitHub rather than answering from its hourly cache (it still asks at
+        most once a minute, and says so in `note` when it did not).
 
         Never raises. This runs on a timer, and a house with no internet, a
         paused add-on or a rate-limited GitHub must not turn into an error
@@ -456,24 +463,31 @@ class PanelRegistry:
         session = async_get_clientsession(self._hass)
         try:
             async with session.get(
-                f"{self._updater['base_url']}/api/latest",
+                f"{self._updater['base_url']}/api/latest" + ("?refresh=1" if refresh else ""),
                 headers={"Authorization": f"Bearer {self._updater['token']}"},
                 timeout=60,
             ) as response:
+                if refresh and response.status == 404:
+                    # An add-on from before "Check now" knows only the bare path.
+                    raise ValueError("update the NSPanel Companion Updater add-on to check on demand")
                 result = await response.json()
                 if response.status != 200:
                     raise ValueError(result.get("error", "Update check failed"))
         except Exception as err:  # noqa: BLE001 - a check is never fatal
-            self._release = {**self._release, "error": str(err)}
+            self._release = {**self._release, "error": str(err) or "the updater add-on did not answer", "note": ""}
             return self._release
+        # An add-on before 0.11 sent only `checked_at`, meaning when the
+        # version it holds was found.
+        found_at = result.get("found_at", result.get("checked_at"))
+        self._release = {
+            **self._release,
+            "checked_at": result.get("checked_at"),
+            "error": result.get("error", ""),
+            "retry_after": result.get("retry_after"),
+            "note": result.get("note", ""),
+        }
         if result.get("latest"):
-            self._release = {
-                "latest": result["latest"],
-                "checked_at": result.get("checked_at"),
-                "error": result.get("error", ""),
-            }
-        else:
-            self._release = {**self._release, "error": result.get("error", "")}
+            self._release.update({"latest": result["latest"], "found_at": found_at})
         return self._release
 
     async def async_updater_request(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
