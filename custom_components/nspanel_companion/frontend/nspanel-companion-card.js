@@ -136,6 +136,24 @@ export function numberText(value, locale) {
   return value.toLocaleString(language);
 }
 
+/** Midnight at the start of the local day holding `ms`. */
+const dayStart = (ms) => new Date(ms).setHours(0, 0, 0, 0);
+
+/**
+ * "Offline since 14:05", "… since yesterday 23:10", "… since 28 Nov, 23:10":
+ * a panel off for days must not read as off since this afternoon.
+ */
+export function offlineText(at, now, locale) {
+  const time = timeText(at, locale);
+  const today = dayStart(now);
+  if (at >= today) return `Offline since ${time}`;
+  // A day back from midnight, not 24 h: a clock change makes one 23 or 25.
+  const yesterday = dayStart(today - 1);
+  if (at >= yesterday) return `Offline since yesterday ${time}`;
+  const date = new Date(at).toLocaleDateString(locale?.language || [], { day: "numeric", month: "short" });
+  return `Offline since ${date}, ${time}`;
+}
+
 /** "just now", "12 min ago", "3 h ago". */
 export function agoText(at, now) {
   const minutes = Math.floor((now - at) / 60000);
@@ -337,7 +355,7 @@ export class NSPanelCompanionCard extends Base {
     const area = this._hass.areas?.[device.area_id]?.name;
     const sub = [area, device.sw_version].filter(Boolean).join(" · ");
     const link = offline
-      ? `<div class="link"><span class="dot"></span>Offline since ${escapeHtml(timeText(Date.parse(offline.last_changed), this._hass.locale))}</div>`
+      ? `<div class="link"><span class="dot"></span>${escapeHtml(offlineText(Date.parse(offline.last_changed), Date.now(), this._hass.locale))}</div>`
       : roles.connected ? `<div class="link"><span class="dot"></span>Connected</div>` : "";
 
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>

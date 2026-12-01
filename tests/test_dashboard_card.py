@@ -182,6 +182,31 @@ class Locale(unittest.TestCase):
         self.assertIn("1.234,5", html)
 
 
+@unittest.skipUnless(NODE, "node is not installed")
+class OfflineSince(unittest.TestCase):
+    """A panel off for days must not read as off since this afternoon."""
+
+    LOCALE = {"language": "en-GB", "time_format": "24", "number_format": "language"}
+    NOW = "new Date(2026, 11, 1, 9, 30).getTime()"
+
+    def since(self, at):
+        return run(f"card.offlineText({at}, {self.NOW}, {json.dumps(self.LOCALE)})")
+
+    def test_today_is_the_time_alone(self):
+        self.assertEqual("Offline since 08:05", self.since("new Date(2026, 11, 1, 8, 5).getTime()"))
+
+    def test_yesterday_says_so(self):
+        self.assertEqual("Offline since yesterday 23:10", self.since("new Date(2026, 10, 30, 23, 10).getTime()"))
+
+    def test_older_carries_the_date(self):
+        self.assertEqual("Offline since 28 Nov, 23:10", self.since("new Date(2026, 10, 28, 23, 10).getTime()"))
+
+    def test_the_date_is_in_the_users_language(self):
+        text = run(f"card.offlineText(new Date(2026, 10, 28, 23, 10).getTime(), {self.NOW},"
+                   ' { language: "en-US", time_format: "24" })')
+        self.assertEqual("Offline since Nov 28, 23:10", text)
+
+
 class Registration(unittest.TestCase):
     def test_the_module_is_loaded_for_every_user(self):
         const = (ROOT / "const.py").read_text()
