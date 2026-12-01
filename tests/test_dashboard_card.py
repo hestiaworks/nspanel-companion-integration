@@ -137,11 +137,17 @@ class Sparkline(unittest.TestCase):
     def test_an_outage_breaks_the_line(self):
         path = run("card.sparkPath([{t: 0, v: 0}, {t: 2, v: 5}, {t: 5, v: null},"
                    " {t: 8, v: 5}, {t: 10, v: 10}], 100, 40)")
-        self.assertEqual("M0.0 38.0 L20.0 20.0 M80.0 20.0 L100.0 2.0", path)
+        # The last reading holds until the outage begins: history records changes only.
+        self.assertEqual("M0.0 38.0 L20.0 20.0 L50.0 20.0 M80.0 20.0 L100.0 2.0", path)
 
     def test_a_flat_reading_with_an_outage_stays_in_the_middle(self):
         path = run("card.sparkPath([{t: 0, v: 7}, {t: 5, v: null}, {t: 10, v: 7}], 100, 40)")
-        self.assertEqual("M0.0 20.0 M100.0 20.0", path)
+        self.assertEqual("M0.0 20.0 L50.0 20.0 M100.0 20.0", path)
+
+    def test_lone_readings_between_outages_still_draw(self):
+        # Each reading held until its outage: something visible, not an empty path.
+        path = run("card.sparkPath([{t: 0, v: 1}, {t: 3, v: null}, {t: 5, v: 4}, {t: 8, v: null}], 100, 40)")
+        self.assertEqual("M0.0 38.0 L37.5 38.0 M62.5 2.0 L100.0 2.0", path)
 
     def test_an_outage_at_the_start_draws_from_the_first_reading(self):
         path = run("card.sparkPath([{t: 0, v: null}, {t: 5, v: 0}, {t: 10, v: 10}], 100, 40)")
@@ -154,7 +160,7 @@ class Sparkline(unittest.TestCase):
         area = run("card.sparkArea([{t: 0, v: 0}, {t: 2, v: 5}, {t: 5, v: null},"
                    " {t: 8, v: 5}, {t: 10, v: 10}], 100, 40)")
         self.assertEqual(
-            "M0.0 38.0 L20.0 20.0 L20.0 40 L0.0 40 Z M80.0 20.0 L100.0 2.0 L100.0 40 L80.0 40 Z", area)
+            "M0.0 38.0 L20.0 20.0 L50.0 20.0 L50.0 40 L0.0 40 Z M80.0 20.0 L100.0 2.0 L100.0 40 L80.0 40 Z", area)
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -183,7 +189,8 @@ class Ticking(unittest.TestCase):
       globalThis.clearInterval = (id) => { timers.delete(id); };
     """
 
-    def test_a_connected_card_redraws_at_least_once_a_minute(self):
+    def test_a_connected_card_moves_its_times_once_a_minute_without_a_redraw(self):
+        # A full redraw would take keyboard focus off a button every minute.
         result = drive(self.TIMERS + """
           const el = make();
           el.setConfig({ device_id: "dev" });
@@ -192,11 +199,13 @@ class Ticking(unittest.TestCase):
           const [timer] = timers.values();
           const before = el.renders;
           timer.fn();
-          return { count: timers.size, ms: timer.ms, redrawn: el.renders - before };
+          return { count: timers.size, ms: timer.ms, redrawn: el.renders - before,
+                   age: el.nodes["approach-age"]?.textContent ?? null };
         """)
         self.assertEqual(1, result["count"])
         self.assertLessEqual(result["ms"], 60000)
-        self.assertEqual(1, result["redrawn"])
+        self.assertEqual(0, result["redrawn"])
+        self.assertRegex(result["age"], r"ago|just now")
 
     def test_a_removed_card_stops_its_clock(self):
         result = drive(self.TIMERS + """
@@ -211,7 +220,7 @@ class Ticking(unittest.TestCase):
         """)
         self.assertEqual(0, result)
 
-    def test_a_tick_while_held_waits_for_release(self):
+    def test_a_tick_while_held_leaves_the_control_alone(self):
         result = drive(self.TIMERS + """
           const el = make();
           el.setConfig({ device_id: "dev" });
@@ -224,7 +233,7 @@ class Ticking(unittest.TestCase):
           el._release("drag");
           return { during, after: el.renders - before };
         """)
-        self.assertEqual({"during": 0, "after": 1}, result)
+        self.assertEqual({"during": 0, "after": 0}, result)
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -379,7 +388,7 @@ class RealHistory(unittest.TestCase):
     def test_a_reading_back_from_an_outage_runs_on_to_now(self):
         path = run("card.sparkPath(card.anchored([{t: 0, v: 0}, {t: 25, v: null}, {t: 50, v: 10}], 10, 100),"
                    " 100, 40, 0, 100)")
-        self.assertEqual("M0.0 38.0 M50.0 2.0 L100.0 2.0", path)
+        self.assertEqual("M0.0 38.0 L25.0 38.0 M50.0 2.0 L100.0 2.0", path)
 
     def test_an_unreadable_live_value_does_not_extend_the_line(self):
         self.assertEqual(
@@ -403,7 +412,8 @@ const pending = [];
 const make = () => {
   const el = new card.NSPanelCompanionCard();
   el.renders = 0;
-  el.attachShadow = () => { el.shadowRoot = { set innerHTML(v) { el.renders += 1; el.html = v; }, getElementById: () => null }; };
+  el.nodes = {};
+  el.attachShadow = () => { el.shadowRoot = { set innerHTML(v) { el.renders += 1; el.html = v; el.nodes = {}; for (const [, id] of v.matchAll(/id="([^"]+)"/g)) el.nodes[id] = { id, textContent: "", addEventListener() {} }; }, getElementById: (id) => el.nodes[id] ?? null }; };
   return el;
 };
 const settle = () => new Promise((done) => setTimeout(done, 0));

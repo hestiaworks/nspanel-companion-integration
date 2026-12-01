@@ -91,15 +91,21 @@ function sparkSegments(points, width, height, start, end) {
   const y = (value) => high === low
     ? height / 2
     : inset + (height - 2 * inset) * (1 - (value - low) / (high - low));
+  const x = (time) => ((time - t0) / span * width).toFixed(1);
   const segments = [];
   let current = null;
+  let last = null;
   for (const point of points) {
     if (!isReading(point)) {
+      // History records changes only, so the last reading held until the
+      // outage began; without this a lone reading drew nothing at all.
+      if (current && last) current.push([x(point.t), y(last.v).toFixed(1)]);
       current = null;
       continue;
     }
     if (!current) segments.push(current = []);
-    current.push([((point.t - t0) / span * width).toFixed(1), y(point.v).toFixed(1)]);
+    current.push([x(point.t), y(point.v).toFixed(1)]);
+    last = point;
   }
   return segments;
 }
@@ -297,13 +303,30 @@ export class NSPanelCompanionCard extends Base {
    */
   connectedCallback() {
     clearInterval(this._tick);
-    this._tick = setInterval(() => this._redraw(), TICK_MS);
+    this._tick = setInterval(() => this._moveTimes(), TICK_MS);
     this._redraw();
   }
 
   disconnectedCallback() {
     clearInterval(this._tick);
     this._tick = undefined;
+  }
+
+  /**
+   * Move the drawn times on, in place. A full redraw would rebuild every
+   * control and take keyboard focus off whichever one had it.
+   */
+  _moveTimes() {
+    const root = this.shadowRoot;
+    if (!root || !this._hass) return;
+    const roles = this._roles();
+    const now = Date.now();
+    const age = root.getElementById("approach-age");
+    const approach = this._state(roles.approach);
+    if (age && approach) age.textContent = agoText(Date.parse(approach.last_changed), now);
+    const since = root.getElementById("offline-since");
+    const offline = this._offline(roles);
+    if (since && offline) since.textContent = offlineText(Date.parse(offline.last_changed), now, this._hass.locale);
   }
 
   _redraw() {
@@ -410,7 +433,7 @@ export class NSPanelCompanionCard extends Base {
     const area = this._hass.areas?.[device.area_id]?.name;
     const sub = [area, device.sw_version].filter(Boolean).join(" · ");
     const link = offline
-      ? `<div class="link"><span class="dot"></span>${escapeHtml(offlineText(Date.parse(offline.last_changed), Date.now(), this._hass.locale))}</div>`
+      ? `<div class="link"><span class="dot"></span><span id="offline-since">${escapeHtml(offlineText(Date.parse(offline.last_changed), Date.now(), this._hass.locale))}</span></div>`
       : roles.connected ? `<div class="link"><span class="dot"></span>Connected</div>` : "";
 
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
@@ -455,7 +478,7 @@ export class NSPanelCompanionCard extends Base {
     const state = this._state(roles.approach);
     if (!state) return "";
     const near = state.state === "on";
-    return `<div class="row"><div class="label">Approach</div><div class="grow">${near ? "Someone nearby" : "Nobody nearby"} · ${agoText(Date.parse(state.last_changed), Date.now())}</div></div>`;
+    return `<div class="row"><div class="label">Approach</div><div class="grow">${near ? "Someone nearby" : "Nobody nearby"} · <span id="approach-age">${agoText(Date.parse(state.last_changed), Date.now())}</span></div></div>`;
   }
 
   /** Screen on/off and brightness, each drawn only when its entity is enabled. */
