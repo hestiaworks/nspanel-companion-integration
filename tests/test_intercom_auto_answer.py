@@ -47,7 +47,9 @@ class Editor(unittest.TestCase):
         for name in ("intercom_auto_answer", "intercom_auto_answer_linger", "intercom_auto_answer_max"):
             with self.subTest(name=name):
                 self.assertIn(f'name="{name}"', PANEL)
-                self.assertIn(f'values.get("{name}")', PANEL)
+                self.assertTrue(
+                    f'values.get("{name}")' in PANEL or f'numberField(values, "{name}"' in PANEL,
+                    f"{name} is never read from the form")
 
     def test_publishing_keeps_the_whole_intercom_block(self):
         # It used to send { enabled } only, after the general save had written

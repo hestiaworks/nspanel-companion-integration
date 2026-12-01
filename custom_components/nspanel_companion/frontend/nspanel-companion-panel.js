@@ -462,50 +462,50 @@ class NSPanelCompanionPanel extends HTMLElement {
     const name = String(values.get("panel_name") || "").trim();
     const themeMode = String(values.get("theme_mode") || "light");
     const generalSettings = {
-      default_page_return_seconds: Number(values.get("return_seconds") ?? 60),
+      default_page_return_seconds: numberField(values, "return_seconds", 60),
       keep_screen_on: values.get("keep_screen_on") === "on",
       screen_schedule_enabled: values.get("screen_schedule_enabled") === "on",
       screen_on_from: String(values.get("screen_on_from") || "07:00"),
       screen_on_to: String(values.get("screen_on_to") || "22:00"),
       brightness_enabled: values.get("brightness_enabled") === "on",
-      brightness: Number(values.get("brightness") ?? 60),
-      dark_brightness: Number(values.get("dark_brightness") ?? 15),
-      dark_below: Number(values.get("dark_below") ?? 3000),
-      bright_above: Number(values.get("bright_above") ?? 6000),
+      brightness: numberField(values, "brightness", 60),
+      dark_brightness: numberField(values, "dark_brightness", 15),
+      dark_below: numberField(values, "dark_below", 3000),
+      bright_above: numberField(values, "bright_above", 6000),
       show_clock: values.get("show_clock") === "on",
       show_mic_indicator: values.get("show_mic_indicator") === "on",
-      mic_indicator_linger_seconds: Number(values.get("mic_indicator_linger_seconds") ?? 15),
+      mic_indicator_linger_seconds: numberField(values, "mic_indicator_linger_seconds", 15),
       nav_bar_mode: String(values.get("nav_bar_mode") || "listener"),
       hide_accessibility_button: values.get("hide_accessibility_button") === "on",
       wake_on_approach: values.get("wake_on_approach") === "on",
       wake_sensitivity: String(values.get("wake_sensitivity") || "medium"),
-      screen_off_after_seconds: Number(values.get("screen_off_after_seconds") ?? 30),
+      screen_off_after_seconds: numberField(values, "screen_off_after_seconds", 30),
       wifi_reconnect_enabled: values.get("wifi_reconnect_enabled") === "on",
-      wifi_reconnect_below_dbm: Number(values.get("wifi_reconnect_below_dbm") ?? -70),
+      wifi_reconnect_below_dbm: numberField(values, "wifi_reconnect_below_dbm", -70),
       notifications: {
         doorbell: {
           sound: String(values.get("notify_doorbell_sound") || "off"),
-          volume: Number(values.get("notify_doorbell_volume") ?? 70),
+          volume: numberField(values, "notify_doorbell_volume", 70),
           dnd: String(values.get("dnd_doorbell") || "ring"),
         },
         intercom: {
           sound: String(values.get("notify_intercom_sound") || "off"),
-          volume: Number(values.get("notify_intercom_volume") ?? 70),
+          volume: numberField(values, "notify_intercom_volume", 70),
           dnd: String(values.get("dnd_intercom") || "ring"),
         },
         normal: {
           sound: String(values.get("notify_normal_sound") || "off"),
-          volume: Number(values.get("notify_normal_volume") ?? 60),
-          duration: Number(values.get("notify_normal_duration") ?? 6),
-          repeat_every: Number(values.get("notify_normal_repeat_every") ?? 0),
-          repeat_times: Number(values.get("notify_normal_repeat_times") ?? 3),
+          volume: numberField(values, "notify_normal_volume", 60),
+          duration: numberField(values, "notify_normal_duration", 6),
+          repeat_every: numberField(values, "notify_normal_repeat_every", 0),
+          repeat_times: numberField(values, "notify_normal_repeat_times", 3),
           dnd: String(values.get("dnd_normal") || "silent"),
         },
         important: {
           sound: String(values.get("notify_important_sound") || "off"),
-          volume: Number(values.get("notify_important_volume") ?? 80),
-          repeat_every: Number(values.get("notify_important_repeat_every") ?? 0),
-          repeat_times: Number(values.get("notify_important_repeat_times") ?? 3),
+          volume: numberField(values, "notify_important_volume", 80),
+          repeat_every: numberField(values, "notify_important_repeat_every", 0),
+          repeat_times: numberField(values, "notify_important_repeat_times", 3),
         },
         dnd: {
           enabled: values.get("dnd_enabled") === "on",
@@ -521,8 +521,8 @@ class NSPanelCompanionPanel extends HTMLElement {
         noise_suppression: values.get("intercom_noise_suppression") === "on",
         auto_gain: values.get("intercom_auto_gain") === "on",
         auto_answer: values.get("intercom_auto_answer") === "on",
-        auto_answer_linger_seconds: Number(values.get("intercom_auto_answer_linger") ?? 10),
-        auto_answer_max_seconds: Number(values.get("intercom_auto_answer_max") ?? 60),
+        auto_answer_linger_seconds: numberField(values, "intercom_auto_answer_linger", 10),
+        auto_answer_max_seconds: numberField(values, "intercom_auto_answer_max", 60),
       },
     };
     if (!name || !this.editor) return;
@@ -1013,7 +1013,7 @@ class NSPanelCompanionPanel extends HTMLElement {
         scrypted_bridge_id: scryptedDoorbell ? scryptedBridgeId : "",
         scrypted_doorbell_id: scryptedDoorbellId,
         quiet_mode: values.get("quiet_mode") === "on",
-        talkback_gain: Number(values.get("talkback_gain") ?? 100),
+        talkback_gain: numberField(values, "talkback_gain", 100),
         auto_close_ms: Number(values.get("auto_close_seconds") || 60) * 1000,
         talk_extend_enabled: values.get("talk_extend_enabled") === "on",
         talk_extend_ms: Number(values.get("talk_extend_seconds") || 15) * 1000,
@@ -2827,6 +2827,15 @@ const clockLabel = (iso) => {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? "--:--"
     : `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+};
+
+// A number box from a form. An emptied box gives "", which is not nullish
+// and would read as 0, so blank means the default.
+const numberField = (values, name, fallback) => {
+  const text = String(values.get(name) ?? "").trim();
+  if (!text) return fallback;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : fallback;
 };
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char]));

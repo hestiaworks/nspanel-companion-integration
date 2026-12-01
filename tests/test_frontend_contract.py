@@ -3,6 +3,8 @@
 from pathlib import Path
 import json
 import re
+import shutil
+import subprocess
 import unittest
 
 ROOT = Path(__file__).parents[1]
@@ -330,7 +332,7 @@ class SettingsAreActuallySaved(unittest.TestCase):
         source = self.PANEL.read_text()
         missing = []
         for name in sorted(self._names_in("display")):
-            if f'values.get("{name}")' not in source:
+            if f'values.get("{name}")' not in source and f'numberField(values, "{name}"' not in source:
                 missing.append(f"{name}: never read from the form")
             elif f"this.editor.layout.{name}" not in source:
                 missing.append(f"{name}: read but never published")
@@ -340,7 +342,7 @@ class SettingsAreActuallySaved(unittest.TestCase):
         source = self.PANEL.read_text()
         missing = []
         for name in sorted(self._names_in("network")):
-            if f'values.get("{name}")' not in source:
+            if f'values.get("{name}")' not in source and f'numberField(values, "{name}"' not in source:
                 missing.append(f"{name}: never read from the form")
             elif f"this.editor.layout.{name}" not in source:
                 missing.append(f"{name}: read but never published")
@@ -353,7 +355,8 @@ class SettingsAreActuallySaved(unittest.TestCase):
         names = self._names_in("notifications")
         self.assertTrue(names, "found no notification controls — the fieldset has moved")
         missing = [f"{name}: never read from the form"
-                   for name in sorted(names) if f'values.get("{name}")' not in source]
+                   for name in sorted(names)
+                   if f'values.get("{name}")' not in source and f'numberField(values, "{name}"' not in source]
         self.assertEqual([], missing, "settings that would silently not save")
         self.assertIn("notifications: structuredClone(this.editor.layout.notifications", source)
 
@@ -523,3 +526,51 @@ class TalkbackCardStyles(unittest.TestCase):
         source = self.PANEL.read_text()
         self.assertIn("talkback?.health", source)
         self.assertIn("needs attention", source)
+
+
+NODE = shutil.which("node")
+
+
+def panel_function(name: str, call: str):
+    """Run one of the panel script's top-level helpers under Node."""
+    script = r"""
+import { readFileSync } from "node:fs";
+globalThis.HTMLElement = class {};
+globalThis.customElements = { get: () => true, define() {} };
+const helper = new Function(readFileSync(process.argv[1], "utf8") + "\nreturn " + process.argv[2] + ";")();
+process.stdout.write(JSON.stringify(eval(process.argv[3])));
+"""
+    result = subprocess.run(
+        [NODE, "--input-type=module", "-e", script, str(SCRIPT), name, call],
+        capture_output=True, text=True, timeout=30,
+    )
+    if result.returncode:
+        raise AssertionError(result.stderr)
+    return json.loads(result.stdout)
+
+
+class EmptiedNumberBoxes(unittest.TestCase):
+    """An emptied number box is the default, not zero.
+
+    FormData gives "" for it, and "" is not nullish, so `?? 10` never
+    applied and Number("") saved 0 — an auto-answered call that closed at
+    once, a microphone indicator that never stayed green.
+    """
+
+    @unittest.skipUnless(NODE, "node is not installed")
+    def test_empty_is_the_default_and_zero_is_zero(self):
+        result = panel_function("numberField", """[
+          helper(new Map([["n", ""]]), "n", 10),
+          helper(new Map([["n", "  "]]), "n", 15),
+          helper(new Map(), "n", 60),
+          helper(new Map([["n", "0"]]), "n", 10),
+          helper(new Map([["n", "-70"]]), "n", -60),
+        ]""")
+        self.assertEqual([10, 15, 60, 0, -70], result)
+
+    def test_no_number_box_is_read_with_a_bare_number(self):
+        source = SCRIPT.read_text()
+        self.assertEqual([], re.findall(r'Number\(values\.get\("[a-z_]+"\) \?\?', source))
+        for name, fallback in (("intercom_auto_answer_linger", 10), ("mic_indicator_linger_seconds", 15)):
+            with self.subTest(name=name):
+                self.assertIn(f'numberField(values, "{name}", {fallback})', source)
