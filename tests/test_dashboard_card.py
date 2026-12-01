@@ -91,10 +91,23 @@ class History(unittest.TestCase):
             run(f"card.historyPoints({json.dumps(rows)})"),
         )
 
-    def test_unavailable_and_empty_states_are_skipped_not_zero(self):
+    def test_unavailable_and_empty_states_are_breaks_not_zero(self):
+        # Zero would look like a collapse; dropping them would draw a line
+        # straight across the outage as if the panel had been reading.
         rows = [{"s": "-50", "lu": 1000}, {"s": "unavailable", "lu": 1030},
                 {"s": "", "lu": 1040}, {"s": "unknown", "lu": 1050}, {"s": "-52", "lu": 1060}]
-        self.assertEqual([-50, -52], run(f"card.historyPoints({json.dumps(rows)}).map((p) => p.v)"))
+        self.assertEqual([-50, None, None, None, -52],
+                         run(f"card.historyPoints({json.dumps(rows)}).map((p) => p.v)"))
+
+    def test_extremes_ignore_the_breaks(self):
+        points = [{"t": 1, "v": 5}, {"t": 2, "v": None}, {"t": 3, "v": 1}]
+        self.assertEqual(
+            {"min": {"t": 3, "v": 1}, "max": {"t": 1, "v": 5}},
+            run(f"card.extremes({json.dumps(points)})"),
+        )
+
+    def test_only_breaks_have_no_extremes(self):
+        self.assertIsNone(run('card.extremes([{t: 1, v: null}])'))
 
     def test_extremes_carry_their_times(self):
         points = [{"t": 1, "v": 5}, {"t": 2, "v": 9}, {"t": 3, "v": 1}]
@@ -120,6 +133,28 @@ class Sparkline(unittest.TestCase):
 
     def test_fewer_than_two_points_draw_nothing(self):
         self.assertEqual("", run("card.sparkPath([{t: 0, v: 1}], 100, 40)"))
+
+    def test_an_outage_breaks_the_line(self):
+        path = run("card.sparkPath([{t: 0, v: 0}, {t: 2, v: 5}, {t: 5, v: null},"
+                   " {t: 8, v: 5}, {t: 10, v: 10}], 100, 40)")
+        self.assertEqual("M0.0 38.0 L20.0 20.0 M80.0 20.0 L100.0 2.0", path)
+
+    def test_a_flat_reading_with_an_outage_stays_in_the_middle(self):
+        path = run("card.sparkPath([{t: 0, v: 7}, {t: 5, v: null}, {t: 10, v: 7}], 100, 40)")
+        self.assertEqual("M0.0 20.0 M100.0 20.0", path)
+
+    def test_an_outage_at_the_start_draws_from_the_first_reading(self):
+        path = run("card.sparkPath([{t: 0, v: null}, {t: 5, v: 0}, {t: 10, v: 10}], 100, 40)")
+        self.assertEqual("M50.0 38.0 L100.0 2.0", path)
+
+    def test_fewer_than_two_readings_draw_nothing_whatever_the_breaks(self):
+        self.assertEqual("", run("card.sparkPath([{t: 0, v: 1}, {t: 5, v: null}], 100, 40)"))
+
+    def test_the_area_closes_each_stretch_to_the_floor(self):
+        area = run("card.sparkArea([{t: 0, v: 0}, {t: 2, v: 5}, {t: 5, v: null},"
+                   " {t: 8, v: 5}, {t: 10, v: 10}], 100, 40)")
+        self.assertEqual(
+            "M0.0 38.0 L20.0 20.0 L20.0 40 L0.0 40 Z M80.0 20.0 L100.0 2.0 L100.0 40 L80.0 40 Z", area)
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -340,6 +375,11 @@ class RealHistory(unittest.TestCase):
             "card.sparkPath(card.anchored([{t: 0, v: 0}, {t: 25, v: 10}], 10, 100), 100, 40, 0, 100)")
         self.assertTrue(path.endswith("L100.0 2.0"), path)
         self.assertIn("L25.0 2.0", path)
+
+    def test_a_reading_back_from_an_outage_runs_on_to_now(self):
+        path = run("card.sparkPath(card.anchored([{t: 0, v: 0}, {t: 25, v: null}, {t: 50, v: 10}], 10, 100),"
+                   " 100, 40, 0, 100)")
+        self.assertEqual("M0.0 38.0 M50.0 2.0 L100.0 2.0", path)
 
     def test_an_unreadable_live_value_does_not_extend_the_line(self):
         self.assertEqual(

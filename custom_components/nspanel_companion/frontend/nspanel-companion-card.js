@@ -35,34 +35,36 @@ export function panelEntities(entities, deviceId) {
 }
 
 /**
- * History rows as numeric points.
+ * History rows as points.
  *
  * Accepts the compressed form Home Assistant sends with minimal_response
  * (`s`, `lu` in seconds) and the long form. A state that is not a number —
  * unavailable while the panel was off, unknown after a restart, empty — is
- * skipped rather than drawn as zero, which would look like a collapse.
+ * a break (`v: null`): drawn as zero it would look like a collapse, and
+ * dropped the line would run straight across the outage.
  */
 export function historyPoints(rows) {
   const points = [];
   for (const row of rows || []) {
-    const text = row.s ?? row.state;
-    if (text === "" || text === null || text === undefined) continue;
-    const value = Number(text);
-    if (!Number.isFinite(value)) continue;
     const seconds = row.lu ?? row.lc;
     const time = seconds !== undefined ? seconds * 1000 : Date.parse(row.last_updated ?? row.last_changed ?? "");
     if (!Number.isFinite(time)) continue;
-    points.push({ t: time, v: value });
+    const text = row.s ?? row.state;
+    const value = text === "" || text === null || text === undefined ? Number.NaN : Number(text);
+    points.push({ t: time, v: Number.isFinite(value) ? value : null });
   }
   return points;
 }
 
-/** The lowest and highest point, each with when it happened. */
+const isReading = (point) => typeof point.v === "number" && Number.isFinite(point.v);
+
+/** The lowest and highest reading, each with when it happened. Breaks are not readings. */
 export function extremes(points) {
-  if (!points.length) return null;
-  let min = points[0];
-  let max = points[0];
-  for (const point of points) {
+  const readings = points.filter(isReading);
+  if (!readings.length) return null;
+  let min = readings[0];
+  let max = readings[0];
+  for (const point of readings) {
     if (point.v < min.v) min = point;
     if (point.v > max.v) max = point;
   }
@@ -70,25 +72,52 @@ export function extremes(points) {
 }
 
 /**
- * An SVG path through the points, inside a 2 px vertical inset.
+ * The line's stretches between breaks, as [x, y] pairs inside a 2 px
+ * vertical inset.
  *
  * A reading that never moved draws through the middle: a dark room reads the
  * same all day, and dividing by its zero range would draw nothing.
  */
-export function sparkPath(points, width, height, start, end) {
-  if (points.length < 2) return "";
+function sparkSegments(points, width, height, start, end) {
+  const readings = points.filter(isReading);
+  if (readings.length < 2) return [];
   const inset = 2;
   // Against the window when one is given, so 24 h is always the full width.
   const t0 = start ?? points[0].t;
   const span = (end ?? points[points.length - 1].t) - t0 || 1;
-  const values = points.map((point) => point.v);
+  const values = readings.map((point) => point.v);
   const low = Math.min(...values);
   const high = Math.max(...values);
   const y = (value) => high === low
     ? height / 2
     : inset + (height - 2 * inset) * (1 - (value - low) / (high - low));
-  return points
-    .map((point, index) => `${index ? "L" : "M"}${((point.t - t0) / span * width).toFixed(1)} ${y(point.v).toFixed(1)}`)
+  const segments = [];
+  let current = null;
+  for (const point of points) {
+    if (!isReading(point)) {
+      current = null;
+      continue;
+    }
+    if (!current) segments.push(current = []);
+    current.push([((point.t - t0) / span * width).toFixed(1), y(point.v).toFixed(1)]);
+  }
+  return segments;
+}
+
+/** An SVG path through the points; each break starts a new stretch. */
+export function sparkPath(points, width, height, start, end) {
+  return sparkSegments(points, width, height, start, end)
+    .map((segment) => segment.map(([x, y], index) => `${index ? "L" : "M"}${x} ${y}`).join(" "))
+    .join(" ");
+}
+
+/** The shaded area under the line, each stretch closed down to the floor on its own. */
+export function sparkArea(points, width, height, start, end) {
+  return sparkSegments(points, width, height, start, end)
+    .map((segment) => {
+      const line = segment.map(([x, y], index) => `${index ? "L" : "M"}${x} ${y}`).join(" ");
+      return `${line} L${segment[segment.length - 1][0]} ${height} L${segment[0][0]} ${height} Z`;
+    })
     .join(" ");
 }
 
@@ -399,7 +428,8 @@ export class NSPanelCompanionCard extends Base {
     const live = Number(state?.state);
     const now = Date.now();
     const points = anchored(this._history[id] || [], live, now);
-    const path = sparkPath(points, 100, 40, now - HISTORY_HOURS * 3600 * 1000, now);
+    const start = now - HISTORY_HOURS * 3600 * 1000;
+    const path = sparkPath(points, 100, 40, start, now);
     const range = extremes(points);
     const locale = this._hass.locale;
     const value = Number.isFinite(live) ? numberText(live, locale) : "—";
@@ -408,7 +438,7 @@ export class NSPanelCompanionCard extends Base {
       <div class="label">${unit === "dBm" ? "Wifi" : "Light"}</div>
       <div class="value">${escapeHtml(value)}${unit && Number.isFinite(live) ? `<small>${unit}</small>` : ""}</div>
       ${word ? `<div class="word ${word.tone}">${word.word}</div>` : `<div class="word" aria-hidden="true">&nbsp;</div>`}
-      ${path ? `<svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="${path} L100 40 L0 40 Z"></path><path class="line" d="${path}"></path></svg>`
+      ${path ? `<svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="${sparkArea(points, 100, 40, start, now)}"></path><path class="line" d="${path}"></path></svg>`
         : `<div class="empty">No history yet</div>`}
       ${range ? `<div class="extremes"><div>Min ${escapeHtml(numberText(range.min.v, locale))}<br>${escapeHtml(timeText(range.min.t, locale))}</div><div>Max ${escapeHtml(numberText(range.max.v, locale))}<br>${escapeHtml(timeText(range.max.t, locale))}</div></div>` : ""}
     </div>`;
