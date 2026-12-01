@@ -138,6 +138,12 @@ class NSPanelCompanionPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    // − / + on number boxes: once here, since the shadow root outlives every render.
+    // A press steps once; held, it repeats after a pause, as on the heating pages.
+    this.shadowRoot.addEventListener("pointerdown", (event) => this.holdStart(event));
+    for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
+      this.shadowRoot.addEventListener(type, () => this.holdStop(), true);
+    }
     this.panels = [];
     this.pairings = [];
     this.panelFinderOpen = false;
@@ -447,14 +453,110 @@ class NSPanelCompanionPanel extends HTMLElement {
    * this is two calls; it is one button because that is one intention.
    */
   async saveWorkspace() {
+    // Refuse at the field, before asking the server, as the heating pages do.
+    this.editor.problem = this.findProblem();
+    if (this.editor?.problem) {
+      this.render();
+      this.gotoProblem();
+      return;
+    }
     this.captureWorkspaceForm();
     const general = this.shadowRoot.querySelector("#panel-general");
     if (general) await this.renamePanel(general);
     if (!this.error) await this.saveEditor(this.shadowRoot.querySelector("#layout-editor"));
     if (!this.error) {
       this.editor.dirty = new Set();
+      this.savedAt = Date.now();
       this.render();
+      // "✓ Saved" for three seconds, then back to "No unsaved changes".
+      clearTimeout(this.savedTimer);
+      this.savedTimer = setTimeout(() => this.refreshSaveBar(), 3000);
     }
+  }
+
+  holdStart(event) {
+    const button = event.target.closest?.(".stp > .sb");
+    if (!button || button.hasAttribute("data-off")) return;
+    event.preventDefault();
+    const dir = Number(button.dataset.sb);
+    this.holdStop();
+    this.stepBy(button, dir);
+    this.holdTimer = setTimeout(() => {
+      this.holdTimer = setInterval(() => {
+        if (!this.shadowRoot.contains(button) || button.hasAttribute("data-off")) return this.holdStop();
+        this.stepBy(button, dir);
+      }, 90);
+    }, 450);
+  }
+
+  holdStop() {
+    clearTimeout(this.holdTimer);
+    clearInterval(this.holdTimer);
+    this.holdTimer = null;
+  }
+
+  /** One press: the new value goes in as if typed, so the bar counts it. */
+  stepBy(button, dir) {
+    const input = button.parentElement.querySelector('input[type="number"]');
+    if (!input || input.disabled || input.readOnly) return;
+    const value = stepNumber(input.value, dir, {
+      step: STEPS[input.name] || 1,
+      min: parseNumber(input.getAttribute("min")),
+      max: parseNumber(input.getAttribute("max")),
+    });
+    if (value == null) return;
+    input.value = String(value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    this.markStepperEnds(input);
+  }
+
+  /** Grey out − at the bottom of the range and + at the top. */
+  markStepperEnds(input) {
+    const value = parseNumber(input.value);
+    const min = parseNumber(input.getAttribute("min"));
+    const max = parseNumber(input.getAttribute("max"));
+    const [less, more] = input.parentElement?.querySelectorAll(":scope > .sb") || [];
+    less?.toggleAttribute("data-off", value != null && min != null && value <= min);
+    more?.toggleAttribute("data-off", value != null && max != null && value >= max);
+  }
+
+  justSaved() {
+    return Boolean(this.savedAt && Date.now() - this.savedAt < 3000 && !this.editor?.dirty?.size);
+  }
+
+  /** Every number box on screen, all tabs, checked against its own min and max. */
+  findProblem() {
+    return limitProblem([...this.shadowRoot.querySelectorAll('input[type="number"][name]')].map((input) => ({
+      name: input.name,
+      label: (input.closest("label")?.firstChild?.textContent || input.name).trim(),
+      raw: input.value,
+      min: input.getAttribute("min"),
+      max: input.getAttribute("max"),
+    })));
+  }
+
+  /** Open the problem's tab and put the cursor in its box. */
+  gotoProblem() {
+    const input = this.editor?.problem && this.shadowRoot.querySelector(`input[type="number"][name="${this.editor?.problem.field}"]`);
+    if (!input) return;
+    const tab = input.closest("[data-workspace-panel]")?.dataset.workspacePanel;
+    if (tab && tab !== this.workspaceTab) this.selectWorkspaceTab(tab);
+    input.closest(".stp")?.classList.add("err");
+    input.closest("details")?.setAttribute("open", "");
+    input.scrollIntoView({ block: "center", behavior: "smooth" });
+    setTimeout(() => input.focus({ preventScroll: true }), 300);
+  }
+
+  /** Redraw only the bar's words and buttons, so the box being typed in keeps focus. */
+  refreshSaveBar() {
+    const state = this.shadowRoot.querySelector("#save-state");
+    if (!state || !this.editor) return;
+    const dirty = this.editor.dirty?.size || 0;
+    state.outerHTML = saveStateHtml({ dirty, saved: this.justSaved(), problem: this.editor?.problem });
+    this.shadowRoot.querySelectorAll("#save-workspace, #revert-workspace").forEach((button) => {
+      button.disabled = this.busy || !dirty;
+    });
   }
 
   async renamePanel(form) {
@@ -1615,6 +1717,7 @@ class NSPanelCompanionPanel extends HTMLElement {
         this.editor.formValues = null;
         this.editor.panelName = null;
         this.editor.dirty = new Set();
+        this.editor.problem = null;
       }
       this.render();
     });
@@ -1630,13 +1733,21 @@ class NSPanelCompanionPanel extends HTMLElement {
           : target?.name || target?.id;
         if (!field || !this.editor) return;
         this.markDirty(field);
-        const state = this.shadowRoot.querySelector("#save-state");
-        if (state) {
-          const count = this.editor.dirty.size;
-          state.textContent = `${count} unsaved change${count === 1 ? "" : "s"}`;
-          state.classList.add("dirty");
+        if (this.editor?.problem?.field === field) {
+          this.editor.problem = null;
+          target.closest(".stp")?.classList.remove("err");
         }
+        if (target?.type === "number") this.markStepperEnds(target);
+        this.refreshSaveBar();
       });
+      // The bar is redrawn in place, so the problem button is reached through its bar.
+      this.shadowRoot.querySelector(".app-bar")?.addEventListener("click", (event) => {
+        if (event.target.closest("[data-goto-problem]")) this.gotoProblem();
+      });
+      if (this.editor?.problem) {
+        this.shadowRoot.querySelector(`input[type="number"][name="${this.editor?.problem.field}"]`)
+          ?.closest(".stp")?.classList.add("err");
+      }
     }
     this.shadowRoot.querySelector("#panel-general")?.addEventListener("submit", (event) => {
       event.preventDefault(); this.renamePanel(event.currentTarget);
@@ -1703,16 +1814,25 @@ class NSPanelCompanionPanel extends HTMLElement {
         if (results) results.hidden = false;
       };
       input.addEventListener("focus", filter);
+      // The search box has no name, so the bar's own listener cannot see
+      // an entity being cleared or chosen; each says so here.
+      const pickerField = (hidden) => `${hidden.dataset.pageId}.${hidden.dataset.widgetIndex}.${hidden.dataset.widgetField}`;
       input.addEventListener("input", () => {
         const hidden = picker?.querySelector("input[type='hidden'][data-widget-field]");
-        if (hidden) hidden.value = "";
+        if (hidden) {
+          if (hidden.value) this.markDirty(pickerField(hidden));
+          hidden.value = "";
+          this.refreshSaveBar();
+        }
         filter();
       });
       results?.querySelectorAll("[data-entity-option]").forEach((option) => option.addEventListener("click", () => {
         const hidden = picker.querySelector("input[type='hidden'][data-widget-field]");
+        if (hidden.value !== option.dataset.entityOption) this.markDirty(pickerField(hidden));
         hidden.value = option.dataset.entityOption;
         input.value = option.dataset.entityLabel;
         results.hidden = true;
+        this.refreshSaveBar();
         // Which options a slot has depends on what it points at — a fan's
         // speed control, a scene's lack of a timer. Choosing the entity is
         // the moment that becomes known, so the form is drawn again rather
@@ -1884,13 +2004,13 @@ class NSPanelCompanionPanel extends HTMLElement {
   render() {
     if (!this.shadowRoot) return;
     if (this.editor) {
-      this.shadowRoot.innerHTML = `<style>${STYLES}</style>${this.editorDialog()}${this.token ? this.tokenDialog() : ""}${this.panelFinderOpen ? this.panelFinderDialog() : ""}`;
+      this.shadowRoot.innerHTML = withSteppers(`<style>${STYLES}</style>${this.editorDialog()}${this.token ? this.tokenDialog() : ""}${this.panelFinderOpen ? this.panelFinderDialog() : ""}`);
       this.bind();
       this.revealInspector();
       return;
     }
     if (this.view === "integrations") {
-      this.shadowRoot.innerHTML = `<style>${STYLES}</style>${this.integrationsRoute()}`;
+      this.shadowRoot.innerHTML = withSteppers(`<style>${STYLES}</style>${this.integrationsRoute()}`);
       this.bind();
       return;
     }
@@ -2419,9 +2539,9 @@ class NSPanelCompanionPanel extends HTMLElement {
           <span class="here">${escapeHtml(panel.name)}</span></div>
         <span class="status ${online ? "online" : "waiting"}">${panel.revoked ? "revoked" : online ? "online" : "offline"}</span>
         <span class="spacer"></span>
-        <span class="save-state ${dirty ? "dirty" : ""}" id="save-state">${dirty ? `${dirty} unsaved change${dirty === 1 ? "" : "s"}` : "No unsaved changes"}</span>
-        <button type="button" id="revert-workspace" ${this.busy ? "disabled" : ""}>Revert</button>
-        <button type="button" id="save-workspace" class="primary" ${this.busy ? "disabled" : ""}>Save layout</button>
+        ${saveStateHtml({ dirty, saved: this.justSaved(), problem: this.editor?.problem })}
+        <button type="button" id="revert-workspace" ${this.busy || !dirty ? "disabled" : ""}>Revert</button>
+        <button type="button" id="save-workspace" class="primary" ${this.busy || !dirty ? "disabled" : ""}>Save layout</button>
       </div>
       <nav class="tabs" aria-label="Panel configuration">
         ${[["general", "General"], ["pages", "Pages"], ["doorbell", "Doorbell"], ["intercom", "Intercom"], ["notifications", "Notifications"], ["diagnostics", "Diagnostics"]]
@@ -2838,6 +2958,79 @@ const numberField = (values, name, fallback) => {
   return Number.isFinite(value) ? value : fallback;
 };
 
+// ---- settings kit: the heating modules' save bar and − / + number boxes ----
+
+/** How far one press of − / + moves a box; 1 when not listed. */
+const STEPS = {
+  dark_below: 100, bright_above: 100, return_seconds: 10, screen_off_after_seconds: 10,
+  auto_close_seconds: 10, talkback_gain: 10, notify_idle_close_seconds: 15,
+};
+
+/** A number as typed: "12,5" is 12.5; empty or not a number is null. */
+const parseNumber = (raw) => {
+  const text = String(raw ?? "").trim().replace(",", ".");
+  const value = text === "" ? NaN : Number(text);
+  return Number.isFinite(value) ? value : null;
+};
+
+/**
+ * − / + around every number box in a rendered page.
+ *
+ * Spans, not buttons: a button inside a <label> becomes the label's control,
+ * so tapping the words beside a box would press −. The keyboard keeps the
+ * arrow keys on the box itself, which is why the spans are hidden from it.
+ */
+const withSteppers = (html) => html.replace(/<input [^>]*type="number"[^>]*>/g, (input) => {
+  const attr = (name) => input.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] ?? null;
+  const value = parseNumber(attr("value"));
+  const min = parseNumber(attr("min"));
+  const max = parseNumber(attr("max"));
+  const lowOff = value != null && min != null && value <= min ? " data-off" : "";
+  const highOff = value != null && max != null && value >= max ? " data-off" : "";
+  return `<span class="stp"><span class="sb" data-sb="-1" aria-hidden="true"${lowOff}>−</span>${input}<span class="sb" data-sb="1" aria-hidden="true"${highOff}>+</span></span>`;
+});
+
+/** The value one press of − / + gives, kept on the step and in range; null if the box holds no number. */
+const stepNumber = (raw, dir, { step = 1, min = null, max = null } = {}) => {
+  const typed = String(raw ?? "").trim();
+  const current = typed === "" ? (min ?? 0) : parseNumber(typed);
+  if (current == null) return null;
+  let value = Math.round((current + dir * step) / step) * step;
+  if (min != null) value = Math.max(value, min);
+  if (max != null) value = Math.min(value, max);
+  return value;
+};
+
+const signed = (number) => String(number).replace("-", "−");
+
+/**
+ * The first box holding a value outside its range, as the save bar names it.
+ * An empty box is its default (numberField), not a mistake.
+ */
+const limitProblem = (fields) => {
+  for (const { name, label, raw, min, max } of fields) {
+    if (String(raw ?? "").trim() === "") continue;
+    const value = parseNumber(raw);
+    const low = parseNumber(min), high = parseNumber(max);
+    const range = low != null && high != null
+      ? (low < 0 ? `${signed(low)} to ${signed(high)}` : `${low}–${high}`)
+      : low != null ? `at least ${signed(low)}` : `at most ${signed(high)}`;
+    if (value == null) return { field: name, msg: `${label}: enter a number` };
+    if ((low != null && value < low) || (high != null && value > high)) return { field: name, msg: `${label}: ${range}` };
+  }
+  return null;
+};
+
+/** The words at the left of the save bar: a problem, the changes, ✓ Saved, or nothing to save. */
+const saveStateHtml = ({ dirty = 0, saved = false, problem = null } = {}) => {
+  if (problem) {
+    return `<button type="button" class="save-state bad" id="save-state" data-goto-problem>1 problem — ${escapeHtml(problem.msg)}</button>`;
+  }
+  if (dirty) return `<span class="save-state dirty" id="save-state">${dirty} unsaved change${dirty === 1 ? "" : "s"}</span>`;
+  if (saved) return `<span class="save-state ok" id="save-state">✓ Saved</span>`;
+  return `<span class="save-state" id="save-state">No unsaved changes</span>`;
+};
+
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char]));
 const formatDate = (value) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : "—";
 
@@ -3200,6 +3393,21 @@ select { appearance:none; padding-right:30px; background-image:linear-gradient(t
 /* the only thing that writes */
 .save-state { font:400 13px/1 var(--font); color:var(--muted); }
 .save-state.dirty { color:var(--accent-ink); }
+.save-state.ok { color:var(--ok); }
+button.save-state.bad { height:auto; padding:0; border:0; background:none; color:var(--danger); font:600 13px/1.3 var(--font);
+  white-space:normal; text-align:left; text-decoration:underline; text-underline-offset:3px; }
+button.save-state.bad:hover { background:none; }
+
+/* − / + around a number box, as on the heating pages. */
+.stp { display:flex; align-items:stretch; min-width:0; border:1px solid var(--line); border-radius:var(--radius); background:var(--canvas); }
+.stp > input { flex:1 1 auto; min-width:0; border:0; border-radius:0; text-align:center; padding:0 4px; appearance:textfield; -moz-appearance:textfield; }
+.stp > input::-webkit-outer-spin-button, .stp > input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+.stp > .sb { flex:none; width:40px; display:flex; align-items:center; justify-content:center; background:var(--surface-raised); color:var(--ink);
+  font:500 18px/1 var(--font); cursor:pointer; touch-action:manipulation; -webkit-user-select:none; user-select:none; }
+.stp > .sb:first-child { border-right:1px solid var(--line); }
+.stp > .sb:last-child { border-left:1px solid var(--line); }
+.stp > .sb[data-off] { color:var(--disabled); cursor:default; }
+.stp.err { border-color:var(--danger); }
 
 
 /* 8 ── HOME ───────────────────────────────────────────────── */
@@ -3492,7 +3700,7 @@ select { appearance:none; padding-right:30px; background-image:linear-gradient(t
 .settings-card > small, .workspace-panel fieldset > small {
   grid-column:1 / -1; font:400 12px/1.5 var(--font); color:var(--muted); display:block; }
 .settings-card > small, .workspace-panel fieldset > small { padding-top:0; margin-top:-6px; border-top:0; }
-.settings-card > label > :is(input,select,textarea), .workspace-panel fieldset > label > :is(input,select,textarea) { grid-column:2; grid-row:1; }
+.settings-card > label > :is(input,select,textarea,.stp), .workspace-panel fieldset > label > :is(input,select,textarea,.stp) { grid-column:2; grid-row:1; }
 .settings-card > label.check, .workspace-panel fieldset > label.check { display:flex; }
 .settings-card > label.check > input, .workspace-panel fieldset > label.check > input { order:2; margin-left:auto; }
 
@@ -3510,7 +3718,7 @@ select { appearance:none; padding-right:30px; background-image:linear-gradient(t
 
 .inspector .widget-card, .inspector .widget-body { display:flex; flex-direction:column; gap:var(--s4); }
 .inspector label { display:flex; flex-direction:column; gap:6px; font:600 12px/1 var(--font); color:var(--muted); }
-.inspector label > :is(input,select,textarea) { font-weight:400; color:var(--ink); }
+.inspector label > :is(input,select,textarea,.stp) { font-weight:400; color:var(--ink); }
 .inspector label.check { flex-direction:row; align-items:center; gap:10px; font:400 14px/1 var(--font); color:var(--ink); }
 .inspector label.check > input { order:2; margin-left:auto; }
 .inspector small, .inspector .hint { font:400 12px/1.5 var(--font); color:var(--muted); }
@@ -3632,7 +3840,7 @@ select { appearance:none; padding-right:30px; background-image:linear-gradient(t
   display:grid; grid-template-columns:minmax(0,1fr) 220px; align-items:center;
   gap:4px var(--s4); padding:14px var(--s4); font:400 14px/1.4 var(--font); }
 .workspace-panel details > label + label { border-top:1px solid var(--line); }
-.workspace-panel details > label > :is(input,select,textarea) { grid-column:2; grid-row:1; }
+.workspace-panel details > label > :is(input,select,textarea,.stp) { grid-column:2; grid-row:1; }
 .workspace-panel details > label > small {
   grid-column:1 / -1; font:400 12px/1.5 var(--font); color:var(--muted); }
 
@@ -3860,8 +4068,8 @@ select { appearance:none; padding-right:30px; background-image:linear-gradient(t
   .settings-card > label, .workspace-panel fieldset > label,
   .workspace-panel fieldset.notifications > label {
     grid-template-columns:minmax(0,1fr); gap:8px; }
-  .settings-card > label > :is(input,select,textarea),
-  .workspace-panel fieldset > label > :is(input,select,textarea),
+  .settings-card > label > :is(input,select,textarea,.stp),
+  .workspace-panel fieldset > label > :is(input,select,textarea,.stp),
   .settings-card > label > .select-wrap, .workspace-panel fieldset > label > .select-wrap,
   .settings-card > label > .sound-row, .workspace-panel fieldset > label > .sound-row,
   .workspace-panel fieldset > label > .fixed-setting {
@@ -3871,7 +4079,7 @@ select { appearance:none; padding-right:30px; background-image:linear-gradient(t
      it. The tabs go with it: a bar with nothing under it reads as detached. */
   .app-bar { position:sticky; top:0; z-index:6; background:var(--canvas); }
   .workspace-panel details > label { grid-template-columns:minmax(0,1fr); gap:8px; }
-  .workspace-panel details > label > :is(input,select,textarea) {
+  .workspace-panel details > label > :is(input,select,textarea,.stp) {
     grid-column:1; grid-row:auto; width:100%; }
   /* A tick box is not a field: it stays on the line with what it ticks. */
   .settings-card > label.check, .workspace-panel fieldset > label.check { display:flex; }
