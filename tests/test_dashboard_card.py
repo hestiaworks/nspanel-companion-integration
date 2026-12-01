@@ -130,6 +130,67 @@ class Ago(unittest.TestCase):
             run("[30e3, 12 * 60e3, 3 * 3600e3].map((d) => card.agoText(1e9 - d, 1e9))"),
         )
 
+    def test_a_day_or_more_is_counted_in_days(self):
+        self.assertEqual(
+            ["23 h ago", "1 d ago", "2 d ago", "3 d ago"],
+            run("[23, 24, 50, 72].map((h) => card.agoText(1e9 - h * 3600e3, 1e9))"),
+        )
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class Ticking(unittest.TestCase):
+    """"12 min ago" is drawn once; without a clock of its own it never moves."""
+
+    TIMERS = """
+      const timers = new Map();
+      let next = 1;
+      globalThis.setInterval = (fn, ms) => { timers.set(next, { fn, ms }); return next++; };
+      globalThis.clearInterval = (id) => { timers.delete(id); };
+    """
+
+    def test_a_connected_card_redraws_at_least_once_a_minute(self):
+        result = drive(self.TIMERS + """
+          const el = make();
+          el.setConfig({ device_id: "dev" });
+          el.hass = fakeHass([["binary_sensor.a", "approach"]]);
+          el.connectedCallback();
+          const [timer] = timers.values();
+          const before = el.renders;
+          timer.fn();
+          return { count: timers.size, ms: timer.ms, redrawn: el.renders - before };
+        """)
+        self.assertEqual(1, result["count"])
+        self.assertLessEqual(result["ms"], 60000)
+        self.assertEqual(1, result["redrawn"])
+
+    def test_a_removed_card_stops_its_clock(self):
+        result = drive(self.TIMERS + """
+          const el = make();
+          el.setConfig({ device_id: "dev" });
+          el.hass = fakeHass([["binary_sensor.a", "approach"]]);
+          el.connectedCallback();
+          el.disconnectedCallback();
+          el.connectedCallback();
+          el.disconnectedCallback();
+          return timers.size;
+        """)
+        self.assertEqual(0, result)
+
+    def test_a_tick_while_held_waits_for_release(self):
+        result = drive(self.TIMERS + """
+          const el = make();
+          el.setConfig({ device_id: "dev" });
+          el.hass = fakeHass([["binary_sensor.a", "approach"]]);
+          el.connectedCallback();
+          el._hold("drag");
+          const before = el.renders;
+          [...timers.values()][0].fn();
+          const during = el.renders - before;
+          el._release("drag");
+          return { during, after: el.renders - before };
+        """)
+        self.assertEqual({"during": 0, "after": 1}, result)
+
 
 @unittest.skipUnless(NODE, "node is not installed")
 class Locale(unittest.TestCase):

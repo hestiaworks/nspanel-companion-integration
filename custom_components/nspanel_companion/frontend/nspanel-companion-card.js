@@ -154,13 +154,17 @@ export function offlineText(at, now, locale) {
   return `Offline since ${date}, ${time}`;
 }
 
-/** "just now", "12 min ago", "3 h ago". */
+/** "just now", "12 min ago", "3 h ago", "2 d ago". */
 export function agoText(at, now) {
   const minutes = Math.floor((now - at) / 60000);
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
-  return `${Math.floor(minutes / 60)} h ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  return `${Math.floor(minutes / (24 * 60))} d ago`;
 }
+
+/** How often the card redraws on its own, so "12 min ago" keeps counting. */
+export const TICK_MS = 60 * 1000;
 
 const STYLE = `
   :host { display:block; }
@@ -256,6 +260,26 @@ export class NSPanelCompanionCard extends Base {
       this._signature = signature;
       this._render();
     }
+  }
+
+  /**
+   * Redraws happen when an entity changes, and "12 min ago" or "since
+   * yesterday" would otherwise stand still between changes.
+   */
+  connectedCallback() {
+    clearInterval(this._tick);
+    this._tick = setInterval(() => this._redraw(), TICK_MS);
+    this._redraw();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._tick);
+    this._tick = undefined;
+  }
+
+  _redraw() {
+    if (this._held()) this._pending = true;
+    else this._render();
   }
 
   getCardSize() {
