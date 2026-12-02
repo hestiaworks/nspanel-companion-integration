@@ -77,3 +77,23 @@ class FindPanelsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhoneLayoutTest(unittest.TestCase):
+    """Found checking every page at 390px on 2 Dec 2026."""
+
+    def test_a_scanned_panels_actions_take_their_own_line(self):
+        # Side by side they ran 160px past a phone's edge and pushed the whole
+        # Integrations page sideways.
+        css = phone_css()
+        self.assertIn(".adb-device { flex-wrap:wrap;", css)
+        self.assertIn(".adb-actions { flex:1 1 100%;", css)
+
+    def test_units_sit_inside_their_box(self):
+        # As words after the box they wrapped onto a line of their own.
+        for name, unit in (("screen_off_after_seconds", "seconds"), ("wifi_reconnect_below_dbm", "dBm"),
+                           ("talkback_gain", "%")):
+            with self.subTest(name=name):
+                self.assertRegex(SOURCE, rf'<input name="{name}"[^>]*data-unit="{re.escape(unit)}"')
+        self.assertNotRegex(SOURCE, r'type="number"[^>]*value="\$\{[^}]*\}"> (seconds|dBm|%)')
+        self.assertIn('<span class="stp-unit">${unit}</span>', SOURCE)

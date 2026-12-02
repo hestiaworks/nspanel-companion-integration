@@ -90,6 +90,19 @@ const RESPONSES = {
     { id: "a4d0-77b2-0e13", name: "NSPanel Pro (kitchen)", request_id: "req-2" },
   ] },
   "nspanel_companion/panels/discovery/settings": { passive: false },
+  "nspanel_companion/panels/discovery/connect": {
+    request_id: "req-1", name: "NSPanel Pro (hallway)", device_id: "31c7-08ae-4f52",
+  },
+  // What a subnet scan finds: the rows with two buttons each are the ones
+  // that pushed the Integrations page wider than a phone.
+  "nspanel_companion/updater/discover": { devices: [
+    { address: "192.0.2.6:5555", manufacturer: "rockchip", model: "px30_evb", screen_size: "480x480",
+      app_version: "1.10.0", app_version_code: 1100099, classification: "nspanel-companion", adb_state: "device" },
+    { address: "192.0.2.56:5555", manufacturer: "rockchip", model: "px30_evb", screen_size: "480x480",
+      app_version: "1.10.0", app_version_code: 1100099, classification: "nspanel-companion", adb_state: "device" },
+    { address: "192.0.2.112:5555", manufacturer: "rockchip", model: "px30_evb", screen_size: "480x480",
+      app_version: "", classification: "probable-nspanel", adb_state: "unauthorized" },
+  ] },
   "nspanel_companion/scrypted/doorbells": [
     { id: "front-door-cam", name: "Front door", bridge_id: "front-door" },
   ],
