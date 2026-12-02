@@ -37,6 +37,19 @@ def _auto_answer_max(value: Any) -> int:
     return number
 
 
+#: Minutes between reconnects on a weak signal, and between attempts to rejoin
+#: a lost one. The panel offers exactly these.
+WIFI_RECONNECT_EVERY_MINUTES = (10, 15, 30, 60)
+WIFI_LOST_EVERY_MINUTES = (2, 5, 10, 15)
+
+
+def _choice(value: Any, choices: tuple[int, ...], what: str) -> int:
+    number = _bounded_int(value, what, min(choices), max(choices))
+    if number not in choices:
+        raise ValueError(f"{what} must be one of {', '.join(map(str, choices))} minutes")
+    return number
+
+
 def _percent(value: Any, what: str) -> int:
     """A brightness as a whole per cent.
 
@@ -443,6 +456,22 @@ def validate_layout(value: Any) -> dict[str, Any]:
     normalized["wifi_reconnect_below_dbm"] = _bounded_int(
         value.get("wifi_reconnect_below_dbm", -70), "WiFi reconnect threshold", -90, -40,
     )
+    # How long between those attempts. Fixed at 30 minutes until a panel
+    # that was plainly on the wrong router sat there for an hour.
+    normalized["wifi_reconnect_every_minutes"] = _choice(
+        value.get("wifi_reconnect_every_minutes", 30), WIFI_RECONNECT_EVERY_MINUTES,
+        "Time between WiFi reconnects")
+    # A link that is gone, rather than weak. Android pauses a saved network
+    # for five minutes after five failed handshakes, which is what a router
+    # still booting after a power cut produces; the panel then sits dark
+    # with the router in plain view. On unless turned off, and never gives
+    # up: with no link there is nobody to report to.
+    if "wifi_lost_reconnect" in value and not isinstance(value["wifi_lost_reconnect"], bool):
+        raise ValueError("wifi_lost_reconnect must be a boolean")
+    normalized["wifi_lost_reconnect"] = bool(value.get("wifi_lost_reconnect", True))
+    normalized["wifi_lost_every_minutes"] = _choice(
+        value.get("wifi_lost_every_minutes", 2), WIFI_LOST_EVERY_MINUTES,
+        "Time between attempts to rejoin WiFi")
     theme_mode = str(value.get("theme_mode", "light"))
     if theme_mode not in {"light", "dark", "inherit"}:
         raise ValueError("Invalid panel theme")

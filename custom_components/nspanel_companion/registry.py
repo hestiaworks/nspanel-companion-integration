@@ -780,11 +780,25 @@ class PanelRegistry:
 
     def authenticate(self, panel_id: str, token: str) -> bool:
         """Check a panel token without retaining or exposing the plaintext."""
+        return self.refusal(panel_id, token) is None
+
+    def refusal(self, panel_id: str, token: str) -> str | None:
+        """Why a panel's credentials are refused, or None when they are good.
+
+        The panel acts on the difference. "revoked" and "unknown_panel" mean
+        its pairing is gone and it should ask to be paired again; "bad_token"
+        means something is wrong that re-pairing by itself would hide, so it
+        keeps trying and says so instead of erasing what it has.
+        """
         record = self._panels.get(panel_id)
-        if record is None or record.get("revoked", False):
-            return False
+        if record is None:
+            return "unknown_panel"
+        if record.get("revoked", False):
+            return "revoked"
         supplied = hashlib.sha256(token.encode()).hexdigest()
-        return secrets.compare_digest(record["token_hash"], supplied)
+        if not secrets.compare_digest(record.get("token_hash", ""), supplied):
+            return "bad_token"
+        return None
 
     def heartbeat(self, panel_id: str, token: str, metadata: dict[str, Any]) -> dict[str, Any]:
         """Authenticate and update lightweight runtime metadata."""

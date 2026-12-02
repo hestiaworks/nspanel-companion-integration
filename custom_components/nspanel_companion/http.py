@@ -62,10 +62,7 @@ class PanelSyncView(HomeAssistantView):
         self._hass = hass
 
     def _registry(self) -> PanelRegistry:
-        for key, value in self._hass.data.get(DOMAIN, {}).items():
-            if key not in {DATA_PAIRINGS, DATA_WEBSOCKET_REGISTERED} and isinstance(value, PanelRegistry):
-                return value
-        raise ValueError("NSPanel Companion is not configured")
+        return _loaded_registry(self._hass)
 
     async def post(self, request):
         try:
@@ -74,6 +71,8 @@ class PanelSyncView(HomeAssistantView):
             authorization = request.headers.get("Authorization", "")
             token = authorization.removeprefix("Bearer ") if authorization.startswith("Bearer ") else ""
             registry = self._registry()
+            if reason := registry.refusal(panel_id, token):
+                return _refused(reason)
             record = registry.heartbeat(panel_id, token, data)
             current_revision = str(data.get("layout_revision", ""))
             stored = record.get("layout") if record.get("layout_revision") != current_revision else None
@@ -85,8 +84,38 @@ class PanelSyncView(HomeAssistantView):
                 "layout": layout,
                 "heartbeat_seconds": 15,
             })
+        except NotReady:
+            return _not_ready()
         except ValueError as err:
-            return web.json_response({"error": str(err)}, status=401)
+            # A malformed request, not a refusal: answering 401 here used to
+            # read to the panel as "you are no longer paired".
+            return web.json_response({"error": str(err)}, status=400)
+
+
+class NotReady(Exception):
+    """Home Assistant is up but this integration has not loaded its panels yet."""
+
+
+def _loaded_registry(hass) -> PanelRegistry:
+    for key, value in hass.data.get(DOMAIN, {}).items():
+        if key not in {DATA_PAIRINGS, DATA_WEBSOCKET_REGISTERED} and isinstance(value, PanelRegistry):
+            return value
+    raise NotReady
+
+
+def _not_ready():
+    """The endpoints exist before the registry behind them does.
+
+    They are registered when the integration is set up and the registry is
+    loaded a moment later, when its config entry is. A panel that asks in
+    between is told to come back, not that it is unknown — which, after a
+    power cut, is exactly when every panel asks.
+    """
+    return web.json_response({"error": "NSPanel Companion is starting"}, status=503)
+
+
+def _refused(reason: str):
+    return web.json_response({"error": "Invalid panel credentials", "reason": reason}, status=401)
 
 
 class PanelWebSocketView(HomeAssistantView):
@@ -98,18 +127,18 @@ class PanelWebSocketView(HomeAssistantView):
         self._hass = hass
 
     def _registry(self) -> PanelRegistry:
-        for key, value in self._hass.data.get(DOMAIN, {}).items():
-            if key not in {DATA_PAIRINGS, DATA_WEBSOCKET_REGISTERED} and isinstance(value, PanelRegistry):
-                return value
-        raise ValueError("NSPanel Companion is not configured")
+        return _loaded_registry(self._hass)
 
     async def get(self, request):
         panel_id = request.query.get("panel_id", "")
         authorization = request.headers.get("Authorization", "")
         token = authorization.removeprefix("Bearer ") if authorization.startswith("Bearer ") else ""
-        registry = self._registry()
-        if not registry.authenticate(panel_id, token):
-            return web.json_response({"error": "Invalid panel credentials"}, status=401)
+        try:
+            registry = self._registry()
+        except NotReady:
+            return _not_ready()
+        if reason := registry.refusal(panel_id, token):
+            return _refused(reason)
         layout = visible_layout(registry.layout(panel_id) or {})
         entities = allowed_entity_ids(layout, self._hass.states.async_entity_ids())
         doorbell_config = layout.get("doorbell") or {}

@@ -644,6 +644,22 @@ class PanelSleepAndNetworkTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=f"{bad} should be refused"):
                 layout_module.validate_layout(self.base(wifi_reconnect_below_dbm=bad))
 
+    def test_wifi_retry_timings_default_and_stay_on_their_choices(self):
+        value = layout_module.validate_layout(self.base())
+        self.assertEqual(30, value["wifi_reconnect_every_minutes"])
+        self.assertTrue(value["wifi_lost_reconnect"])
+        self.assertEqual(2, value["wifi_lost_every_minutes"])
+        value = layout_module.validate_layout(self.base(
+            wifi_reconnect_every_minutes=10, wifi_lost_reconnect=False, wifi_lost_every_minutes=15))
+        self.assertEqual(10, value["wifi_reconnect_every_minutes"])
+        self.assertFalse(value["wifi_lost_reconnect"])
+        self.assertEqual(15, value["wifi_lost_every_minutes"])
+        for field, bad in (("wifi_reconnect_every_minutes", 20), ("wifi_reconnect_every_minutes", 0),
+                           ("wifi_lost_every_minutes", 1), ("wifi_lost_every_minutes", 60),
+                           ("wifi_lost_reconnect", "yes")):
+            with self.subTest(field=field, bad=bad), self.assertRaises(ValueError):
+                layout_module.validate_layout(self.base(**{field: bad}))
+
 
 if __name__ == "__main__":
     unittest.main()
