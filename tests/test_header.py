@@ -96,5 +96,15 @@ class PhoneLayoutTest(unittest.TestCase):
         self.assertIn('<span class="stp-unit">${unit}</span>', SOURCE)
 
 
+class SaveRoomTest(unittest.TestCase):
+    def test_room_for_the_save_bar_follows_it_in_webkit(self):
+        # :has(.save-bar:not(.idle)) was not re-matched by WebKit when the bar
+        # appeared in place; a class on the element is.
+        self.assertNotIn(":has(.save-bar", SOURCE)
+        self.assertIn(":host(.save-room) .chrome ~ main", SOURCE)
+        self.assertIn("this.markSaveRoom();", method("refreshSaveBar"))
+        self.assertIn("this.markSaveRoom();", method("bind"))
+
+
 if __name__ == "__main__":
     unittest.main()

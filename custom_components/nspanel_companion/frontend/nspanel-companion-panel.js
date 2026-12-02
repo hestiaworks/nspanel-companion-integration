@@ -569,6 +569,19 @@ class NSPanelCompanionPanel extends HTMLElement {
     more?.toggleAttribute("data-off", value != null && max != null && value >= max);
   }
 
+  /**
+   * Keep room under the page while the phone's bottom save bar shows.
+   *
+   * A class on the element itself rather than a :has() selector on the bar:
+   * WebKit — Safari, and Home Assistant's iOS app — did not re-match that
+   * selector when the bar appeared in place, so the room came only with the
+   * next full redraw and the last row sat under the bar until then.
+   */
+  markSaveRoom() {
+    const bar = this.shadowRoot.querySelector(".save-bar");
+    this.classList.toggle("save-room", Boolean(bar && !bar.classList.contains("idle")));
+  }
+
   justSaved() {
     return Boolean(this.savedAt && Date.now() - this.savedAt < 3000 && !this.editor?.dirty?.size);
   }
@@ -605,6 +618,7 @@ class NSPanelCompanionPanel extends HTMLElement {
     const problem = this.editor?.problem;
     state.outerHTML = saveStateHtml({ dirty, saved, problem });
     this.shadowRoot.querySelector(".save-bar")?.classList.toggle("idle", !dirty && !saved && !problem);
+    this.markSaveRoom();
     this.shadowRoot.querySelectorAll("#save-workspace, #revert-workspace").forEach((button) => {
       button.disabled = this.busy || !dirty;
     });
@@ -1594,6 +1608,7 @@ class NSPanelCompanionPanel extends HTMLElement {
   }
 
   bind() {
+    this.markSaveRoom();
     this.enhanceSelects();
     this.shadowRoot.querySelector("#register")?.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -4130,8 +4145,8 @@ button.save-state.bad:hover { background:none; }
   .save-bar.idle { display:none; }
   .save-bar .save-state { flex:1; min-width:0; font-size:14px; }
   .save-bar button { flex:none; height:44px; }
-  .chrome:has(.save-bar:not(.idle)) ~ main,
-  .chrome:has(.save-bar:not(.idle)) ~ .editor { padding-bottom:calc(88px + env(safe-area-inset-bottom, 0px)); }
+  :host(.save-room) .chrome ~ main,
+  :host(.save-room) .chrome ~ .editor { padding-bottom:calc(88px + env(safe-area-inset-bottom, 0px)); }
 
   .tabs { padding:0 8px; scrollbar-width:none; }
   .tabs::-webkit-scrollbar { display:none; }
