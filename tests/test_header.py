@@ -1,0 +1,76 @@
+"""The admin's header on a phone, as drawn in the "Module header" design.
+
+One line: ☰ (or ‹ back on a sub-page), the name, its status and at most one
+icon. Save and Revert leave the header for a bar at the bottom that is only
+there when there is something to say. Find panels can be closed on a phone.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+
+from test_frontend_contract import SCRIPT
+
+SOURCE = SCRIPT.read_text()
+
+
+def phone_css() -> str:
+    start = SOURCE.index("@media (max-width:600px) {\n  :host { --page-inset:16px;")
+    depth, i = 0, SOURCE.index("{", start)
+    while True:
+        depth += {"{": 1, "}": -1}.get(SOURCE[i], 0)
+        if depth == 0:
+            return SOURCE[start:i]
+        i += 1
+
+
+def method(name: str) -> str:
+    start = SOURCE.index(f"  {name}(")
+    return SOURCE[start:SOURCE.index("\n  }\n", start)]
+
+
+class HeaderTest(unittest.TestCase):
+    def test_every_screen_offers_home_assistants_menu_or_a_way_back(self):
+        home = SOURCE[SOURCE.index('this.shadowRoot.innerHTML = `<style>${STYLES}</style>\n      <header class="app-bar">'):]
+        self.assertIn("data-ha-menu", home[:600])
+        self.assertIn('aria-label="Back to NSPanel Companion"', method("integrationsRoute"))
+        self.assertIn('aria-label="Back to panels"', method("workspaceChrome"))
+        self.assertIn('new Event("hass-toggle-menu", { bubbles: true, composed: true })', SOURCE)
+
+    def test_refresh_is_an_icon_with_a_name(self):
+        self.assertEqual(2, SOURCE.count('id="refresh" class="quiet small bar-action" type="button" aria-label="Refresh"'))
+
+    def test_the_save_controls_live_in_their_own_bar(self):
+        chrome = method("workspaceChrome")
+        self.assertIn('<div class="save-bar${idle ? " idle" : ""}">', chrome)
+        self.assertLess(chrome.index('class="save-bar'), chrome.index('id="save-workspace"'))
+        self.assertIn('classList.toggle("idle"', method("refreshSaveBar"))
+
+    def test_on_a_phone_the_header_is_one_line_and_the_save_bar_sits_at_the_bottom(self):
+        css = phone_css()
+        self.assertNotIn(".app-bar .spacer { flex:0 0 100%", css, "the spacer no longer breaks the bar into two rows")
+        self.assertRegex(css, r"\.save-bar \{[^}]*position:fixed;[^}]*bottom:0")
+        self.assertIn("env(safe-area-inset-bottom", css)
+        self.assertRegex(css, r"\.save-bar\.idle \{ display:none; \}")
+        self.assertRegex(css, r"\.bar-label \{ display:none; \}")
+
+    def test_header_and_tabs_stay_together_at_the_top(self):
+        self.assertIn('<div class="chrome">', method("workspaceChrome"))
+        self.assertRegex(phone_css(), r"\.chrome \{[^}]*position:sticky; top:0")
+
+
+class FindPanelsTest(unittest.TestCase):
+    def test_its_close_button_clears_the_notch(self):
+        self.assertRegex(phone_css(), r"\.dialog \.dialog-head \{[^}]*env\(safe-area-inset-top")
+
+    def test_back_closes_it(self):
+        self.assertIn('history.pushState({ nspanelDialog: "finder" }, "")', method("async openPanelFinder"))
+        self.assertIn("history.back()", method("closePanelFinder"))
+        handler = SOURCE[SOURCE.index("this.routeHandler = "):]
+        handler = handler[:handler.index("};") + 2]
+        self.assertIn("this.panelFinderOpen", handler)
+
+
+if __name__ == "__main__":
+    unittest.main()

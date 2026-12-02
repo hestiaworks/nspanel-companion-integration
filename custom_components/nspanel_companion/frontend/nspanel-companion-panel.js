@@ -189,7 +189,16 @@ class NSPanelCompanionPanel extends HTMLElement {
     this.workspaceTab = "general";
     /** Which top-level screen is showing: "home" or "integrations". */
     this.view = window.location.hash === "#integrations" ? "integrations" : "home";
-    this.routeHandler = () => this.restoreWorkspaceRoute();
+    this.routeHandler = () => {
+      if (this.panelFinderOpen && history.state?.nspanelDialog !== "finder") {
+        this.panelFinderOpen = false;
+        this.pairingSelection = null;
+        this.discoveredPanels = [];
+        this.render();
+        return;
+      }
+      this.restoreWorkspaceRoute();
+    };
     this.outsidePickerHandler = (event) => {
       const activePicker = event.composedPath().find((node) => node?.classList?.contains("entity-picker"));
       this.shadowRoot.querySelectorAll(".entity-results:not([hidden])").forEach((results) => {
@@ -332,6 +341,10 @@ class NSPanelCompanionPanel extends HTMLElement {
   }
 
   async openPanelFinder() {
+    // A step in the history, so the phone's Back closes the dialog. On a
+    // phone it covers the whole screen, Home Assistant's own header
+    // included, and Back was the only way out anyone would try.
+    if (!this.panelFinderOpen) history.pushState({ nspanelDialog: "finder" }, "");
     this.panelFinderOpen = true;
     this.pairingSelection = null;
     this.discoveredPanels = [];
@@ -340,6 +353,8 @@ class NSPanelCompanionPanel extends HTMLElement {
   }
 
   closePanelFinder() {
+    // Undo the step it added; popstate then closes it here.
+    if (history.state?.nspanelDialog === "finder") { history.back(); return; }
     this.panelFinderOpen = false;
     this.pairingSelection = null;
     this.discoveredPanels = [];
@@ -422,6 +437,8 @@ class NSPanelCompanionPanel extends HTMLElement {
         request_id: requestId,
         code: String(values.get("code") || ""),
       });
+      // Take back the history step the dialog added, so Back does not land on it.
+      if (history.state?.nspanelDialog === "finder") history.back();
       this.panelFinderOpen = false;
       this.pairingSelection = null;
       this.discoveredPanels = [];
@@ -578,7 +595,10 @@ class NSPanelCompanionPanel extends HTMLElement {
     const state = this.shadowRoot.querySelector("#save-state");
     if (!state || !this.editor) return;
     const dirty = this.editor.dirty?.size || 0;
-    state.outerHTML = saveStateHtml({ dirty, saved: this.justSaved(), problem: this.editor?.problem });
+    const saved = this.justSaved();
+    const problem = this.editor?.problem;
+    state.outerHTML = saveStateHtml({ dirty, saved, problem });
+    this.shadowRoot.querySelector(".save-bar")?.classList.toggle("idle", !dirty && !saved && !problem);
     this.shadowRoot.querySelectorAll("#save-workspace, #revert-workspace").forEach((button) => {
       button.disabled = this.busy || !dirty;
     });
@@ -1628,6 +1648,12 @@ class NSPanelCompanionPanel extends HTMLElement {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); go(); }
       });
     }
+    this.shadowRoot.querySelector("[data-ha-menu]")?.addEventListener("click", () =>
+      this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
+    this.shadowRoot.querySelector("[data-back-home]")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      this.shadowRoot.querySelector("#back-home")?.click();
+    });
     this.shadowRoot.querySelector("#back-home")?.addEventListener("click", (event) => {
       event.preventDefault();
       history.pushState(null, "", `${window.location.pathname}${window.location.search}`);
@@ -2028,8 +2054,9 @@ class NSPanelCompanionPanel extends HTMLElement {
       return;
     }
     this.shadowRoot.innerHTML = `<style>${STYLES}</style>
-      <div class="app-bar"><span class="mark"></span><span class="t-control">NSPanel Companion</span><span class="spacer"></span>
-        <button id="refresh" class="quiet small" type="button" ${this.loading ? "disabled" : ""}>↻ Refresh</button></div>
+      <header class="app-bar"><button type="button" class="bar-icon menu" data-ha-menu aria-label="Open Home Assistant menu">${BAR_ICONS.menu}</button>
+        <span class="mark"></span><h1 class="bar-title">NSPanel Companion</h1><span class="spacer"></span>
+        <button id="refresh" class="quiet small bar-action" type="button" aria-label="Refresh" ${this.loading ? "disabled" : ""}>${BAR_ICONS.refresh}<span class="bar-label">Refresh</span></button></header>
       <main>
         ${this.error ? `<div class="notice error">${escapeHtml(this.error)}</div>` : ""}
         ${this.integrationStrip()}
@@ -2087,10 +2114,10 @@ class NSPanelCompanionPanel extends HTMLElement {
    * up costs four lines instead of half the screen.
    */
   integrationsRoute() {
-    return `<div class="app-bar"><span class="mark"></span>
-        <div class="crumbs"><a href="#" id="back-home">NSPanel Companion</a><span class="sep">/</span><span class="here">Integrations</span></div>
+    return `<header class="app-bar"><a href="#" class="bar-icon back" data-back-home aria-label="Back to NSPanel Companion">${BAR_ICONS.back}</a><span class="mark"></span>
+        <div class="crumbs"><a href="#" id="back-home">NSPanel Companion</a><span class="sep">/</span><h1 class="here">Integrations</h1></div>
         <span class="spacer"></span>
-        <button id="refresh" class="quiet small" type="button" ${this.busy ? "disabled" : ""}>↻ Refresh</button></div>
+        <button id="refresh" class="quiet small bar-action" type="button" aria-label="Refresh" ${this.busy ? "disabled" : ""}>${BAR_ICONS.refresh}<span class="bar-label">Refresh</span></button></header>
       <main>
         ${this.error ? `<div class="notice error">${escapeHtml(this.error)}</div>` : ""}
         <div class="page-head"><div><h1 class="t-page">Integrations</h1><p>Optional services. Pair once — panels pick the change up on their next sync.</p></div></div>
@@ -2546,20 +2573,28 @@ class NSPanelCompanionPanel extends HTMLElement {
     const { panel } = this.editor;
     const dirty = this.editor.dirty?.size || 0;
     const online = !panel.revoked && panel.last_seen && Date.now() - new Date(panel.last_seen).getTime() < 45000;
-    return `<div class="app-bar">
+    const saved = this.justSaved();
+    const problem = this.editor?.problem;
+    // On a phone the bar sits at the bottom of the screen and is only there
+    // when it has something to say; on a desk it stays in the header.
+    const idle = !dirty && !saved && !problem;
+    return `<div class="chrome"><header class="app-bar">
+        <a href="#" class="bar-icon back" data-close-editor aria-label="Back to panels">${BAR_ICONS.back}</a>
         <span class="mark"></span>
         <div class="crumbs"><a href="#" data-close-editor>Panels</a><span class="sep">/</span>
-          <span class="here">${escapeHtml(panel.name)}</span></div>
+          <h1 class="here">${escapeHtml(panel.name)}</h1></div>
         <span class="status ${online ? "online" : "waiting"}">${panel.revoked ? "revoked" : online ? "online" : "offline"}</span>
         <span class="spacer"></span>
-        ${saveStateHtml({ dirty, saved: this.justSaved(), problem: this.editor?.problem })}
-        <button type="button" id="revert-workspace" ${this.busy || !dirty ? "disabled" : ""}>Revert</button>
-        <button type="button" id="save-workspace" class="primary" ${this.busy || !dirty ? "disabled" : ""}>Save layout</button>
-      </div>
+        <div class="save-bar${idle ? " idle" : ""}">
+          ${saveStateHtml({ dirty, saved, problem })}
+          <button type="button" id="revert-workspace" ${this.busy || !dirty ? "disabled" : ""}>Revert</button>
+          <button type="button" id="save-workspace" class="primary" ${this.busy || !dirty ? "disabled" : ""}>Save layout</button>
+        </div>
+      </header>
       <nav class="tabs" aria-label="Panel configuration">
         ${[["general", "General"], ["pages", "Pages"], ["doorbell", "Doorbell"], ["intercom", "Intercom"], ["notifications", "Notifications"], ["diagnostics", "Diagnostics"]]
           .map(([id, label]) => `<button type="button" data-workspace-tab="${id}" class="${tab === id ? "active" : ""}">${label}</button>`).join("")}
-      </nav>`;
+      </nav></div>`;
   }
 
   /**
@@ -3044,6 +3079,13 @@ const saveStateHtml = ({ dirty = 0, saved = false, problem = null } = {}) => {
   return `<span class="save-state" id="save-state">No unsaved changes</span>`;
 };
 
+/** The header's icons: stroke glyphs that take the text colour. */
+const BAR_ICONS = {
+  menu: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  back: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  refresh: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+};
+
 /** <option>s for a choice of minutes, the current one selected. */
 const minutesOptions = (choices, current) => choices
   .map((minutes) => `<option value="${minutes}" ${Number(current) === minutes ? "selected" : ""}>${minutes} minutes</option>`).join("");
@@ -3393,6 +3435,13 @@ select { appearance:none; padding-right:30px; background-image:linear-gradient(t
   padding:env(safe-area-inset-top, 0px) var(--page-inset) 0; border-bottom:1px solid var(--line); }
 .app-bar .mark { width:8px; height:8px; background:var(--accent); flex:none; }
 .app-bar .spacer, .save-bar .spacer { flex:1; }
+.app-bar h1 { margin:0; }
+.bar-title { font:600 14px/1.2 var(--font); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.crumbs h1.here { display:inline; }
+/* ☰ and ‹ are for a phone, where Home Assistant hides its own header. */
+.bar-icon { display:none; }
+.bar-action svg { flex:none; }
+.save-bar { display:flex; align-items:center; gap:var(--s3); }
 
 .crumbs { display:flex; align-items:center; gap:var(--s2); font:400 13px/1 var(--font); color:var(--muted); }
 .crumbs .sep { color:var(--disabled); }
@@ -4039,17 +4088,37 @@ button.save-state.bad:hover { background:none; }
 @media (max-width:600px) {
   :host { --page-inset:16px; --pane-inset:16px; }
 
-  /* The bar keeps its identity on one line and puts the actions under it.
-     .spacer is already between the two halves, so it becomes the break. */
-  /* The inset goes on top of the padding, not instead of it: this rule wins
-     over the one that carries it at other widths, and the phone is the only
-     place there is an inset to lose. */
-  .app-bar { height:auto; flex-wrap:wrap; row-gap:10px;
-    padding:calc(10px + env(safe-area-inset-top, 0px)) var(--page-inset) 10px; }
-  .app-bar .spacer { flex:0 0 100%; height:0; }
-  .app-bar .save-state { flex:1; }
-  .app-bar button { flex:none; }
-  .crumbs .here { font-size:14px; }
+  /* The header is one line ("Module header" design): ☰ or ‹, the name, its
+     status and at most one icon. It used to wrap its actions onto a second
+     row, which on a notched phone took a fifth of the screen. The inset goes
+     on top of the 52px, not instead of any of it. */
+  .app-bar { height:auto; gap:4px; flex-wrap:nowrap;
+    padding:env(safe-area-inset-top, 0px) 8px 0; min-height:calc(52px + env(safe-area-inset-top, 0px)); }
+  .bar-icon { display:flex; align-items:center; justify-content:center; flex:none;
+    width:44px; height:44px; padding:0; border:0; background:transparent; color:var(--ink); }
+  .bar-icon:hover { background:transparent; }
+  .app-bar .back ~ .mark { display:none; }
+  .app-bar .mark { margin-right:6px; }
+  .bar-title { font:700 18px/1.2 var(--font); }
+  .bar-action { width:44px; height:44px; padding:0; flex:none; color:var(--muted); }
+  .bar-label { display:none; }
+  /* A sub-page reads as where it is, then what it is: "PANELS" over the name. */
+  .crumbs { flex-direction:column; align-items:flex-start; gap:2px; min-width:0; }
+  .crumbs a { font:600 11px/1 var(--font); letter-spacing:.12em; text-transform:uppercase; color:var(--muted); text-decoration:none; }
+  .crumbs .sep { display:none; }
+  .crumbs .here { display:block; font:700 18px/1.15 var(--font); max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .app-bar .status { padding:4px 8px; margin-left:4px; }
+
+  /* Save and Revert leave the header for the bottom of the screen, and only
+     when there is something to save, something saved or a problem to show.
+     The page keeps room under its last row for it. */
+  .save-bar { position:fixed; left:0; right:0; bottom:0; z-index:7; gap:8px;
+    padding:10px var(--page-inset) calc(10px + env(safe-area-inset-bottom, 0px));
+    background:var(--surface); border-top:1px solid var(--line); }
+  .save-bar.idle { display:none; }
+  .save-bar .save-state { flex:1; min-width:0; font-size:14px; }
+  .save-bar button { flex:none; height:44px; }
+  .chrome ~ main, .chrome ~ .editor { padding-bottom:calc(88px + env(safe-area-inset-bottom, 0px)); }
 
   .tabs { padding:0 8px; scrollbar-width:none; }
   .tabs::-webkit-scrollbar { display:none; }
@@ -4077,7 +4146,11 @@ button.save-state.bad:hover { background:none; }
 
   /* Dialogs sit against the edges rather than in a box inside a box. */
   .scrim { padding:0; place-items:stretch; }
-  .dialog { width:100%; max-height:100vh; height:100%; border:0; border-top:2px solid var(--accent); }
+  .dialog { width:100%; max-height:100vh; height:100%; border:0; border-top:2px solid var(--accent);
+    padding-bottom:env(safe-area-inset-bottom, 0px); }
+  /* Full screen, so it starts under the notch: its ✕ sat beneath the status
+     bar, out of reach, and the dialog could not be closed. */
+  .dialog .dialog-head { padding-top:calc(var(--pane-inset) + env(safe-area-inset-top, 0px)); }
 
   /* A settings row is a label beside a 220px control. At this width the
      label wraps to three lines to make room for it, so the control takes a
@@ -4091,10 +4164,10 @@ button.save-state.bad:hover { background:none; }
   .settings-card > label > .sound-row, .workspace-panel fieldset > label > .sound-row,
   .workspace-panel fieldset > label > .fixed-setting {
     grid-column:1; grid-row:auto; width:100%; }
-  /* The save bar stays put. On a long settings page it used to scroll away,
-     and the one thing someone needs after a change is the button that keeps
-     it. The tabs go with it: a bar with nothing under it reads as detached. */
-  .app-bar { position:sticky; top:0; z-index:6; background:var(--canvas); }
+  /* The header stays put, and on a panel's pages the tabs go with it: a bar
+     with nothing under it reads as detached. 96px plus the notch, always. */
+  .chrome { position:sticky; top:0; z-index:6; background:var(--canvas); }
+  :host > .app-bar { position:sticky; top:0; z-index:6; background:var(--canvas); }
   .workspace-panel details > label { grid-template-columns:minmax(0,1fr); gap:8px; }
   .workspace-panel details > label > :is(input,select,textarea,.stp) {
     grid-column:1; grid-row:auto; width:100%; }
