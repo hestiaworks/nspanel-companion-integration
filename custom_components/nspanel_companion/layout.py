@@ -84,7 +84,7 @@ def _sound(value: str, field: str) -> str:
     return sound(value, RING_SOUNDS, field)
 
 
-SUPPORTED_WIDGETS = {"thermostat", "weather", "controls", "entity_button", "sensor", "camera", "history", "intercom"}
+SUPPORTED_WIDGETS = {"thermostat", "weather", "controls", "entity_button", "sensor", "camera", "history", "intercom", "power"}
 # The spans a history page offers. How many bars each becomes is history.py's
 # business; this only decides what a layout may ask for.
 HISTORY_RANGES = {"6h", "24h", "7d", "30d"}
@@ -426,6 +426,12 @@ def validate_layout(value: Any) -> dict[str, Any]:
     if "wake_on_approach" in value and not isinstance(value["wake_on_approach"], bool):
         raise ValueError("wake_on_approach must be a boolean")
     normalized["wake_on_approach"] = bool(value.get("wake_on_approach", False))
+    # The nearest outage, shown in the status strip. On by default: it only
+    # appears while Backup power knows of an outage, and a panel that does not
+    # want it can switch it off here.
+    if "show_outage_pill" in value and not isinstance(value["show_outage_pill"], bool):
+        raise ValueError("show_outage_pill must be a boolean")
+    normalized["show_outage_pill"] = bool(value.get("show_outage_pill", True))
     wake_sensitivity = str(value.get("wake_sensitivity", "medium"))
     if wake_sensitivity not in {"low", "medium", "high"}:
         raise ValueError("Invalid wake sensitivity")

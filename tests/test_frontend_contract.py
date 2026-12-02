@@ -351,6 +351,12 @@ class SettingsAreActuallySaved(unittest.TestCase):
                 missing.append(f"{name}: read but never published")
         self.assertEqual([], missing, "settings that would silently not save")
 
+    def test_power_is_a_full_screen_page_type(self):
+        source = self.PANEL.read_text()
+        self.assertRegex(source, r'static fullScreenTypes = \[[^\]]*"power"')
+        self.assertIn('["power", "Power", "Full screen', source)
+        self.assertIn('widget.type === "power") return "Power"', source)
+
     def test_every_network_control_is_collected_and_published(self):
         source = self.PANEL.read_text()
         missing = []

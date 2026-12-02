@@ -562,6 +562,30 @@ class LayoutValidationTest(unittest.TestCase):
 
 
 
+class PowerPageTest(unittest.TestCase):
+    def layout(self, **extra):
+        return {
+            "schema_version": 1,
+            "revision": "power",
+            "pages": [{"id": "room", "widgets": []}],
+            **extra,
+        }
+
+    def test_a_power_page_is_accepted_and_schema_stays_1(self):
+        value = layout_module.validate_layout(self.layout(
+            pages=[{"id": "room", "widgets": [{"type": "power"}]}]))
+        self.assertEqual(
+            ("power", 1),
+            (value["pages"][0]["widgets"][0]["type"], value["schema_version"]))
+
+    def test_the_outage_pill_defaults_on_and_must_be_a_boolean(self):
+        self.assertTrue(layout_module.validate_layout(self.layout())["show_outage_pill"])
+        self.assertFalse(layout_module.validate_layout(
+            self.layout(show_outage_pill=False))["show_outage_pill"])
+        with self.assertRaisesRegex(ValueError, "show_outage_pill"):
+            layout_module.validate_layout(self.layout(show_outage_pill="yes"))
+
+
 class ThermostatModeChoiceTest(unittest.TestCase):
     """Which fan and swing modes a panel offers.
 
