@@ -12,11 +12,13 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 import hashlib
+import re
 import uuid
 
 import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .const import DATA_PANEL_SOCKETS, DOMAIN
@@ -24,6 +26,45 @@ from .notifications import BANNER_SECONDS, NOTIFICATION_SOUNDS, REPEAT_EVERY, RE
 
 SERVICE_NOTIFY = "notify"
 IMPORTANCE = ("normal", "important")
+ACTION_RE = re.compile(r"^[A-Z0-9_]{1,64}$")
+TAG_RE = re.compile(r"^[a-z0-9_.:-]{1,80}$")
+BUTTON_STYLES = ("primary", "destructive", "normal")
+MAX_BUTTONS = 3
+
+
+def _aware_timestamp(value: Any) -> str:
+    """An ISO timestamp that says its offset, returned as given."""
+    try:
+        moment = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise vol.Invalid("must be an ISO timestamp") from None
+    if moment.tzinfo is None:
+        raise vol.Invalid("must include a UTC offset, such as +02:00")
+    return value
+
+
+def _distinct_actions(buttons: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    names = [button["action"] for button in buttons]
+    if len(set(names)) != len(names):
+        raise vol.Invalid("each button needs its own action name")
+    return buttons
+
+
+_BUTTON = vol.Schema(
+    {
+        vol.Required("action"): vol.All(str, vol.Match(ACTION_RE)),
+        vol.Required("title"): vol.All(str, vol.Length(min=1, max=24)),
+        vol.Optional("style", default="normal"): vol.In(BUTTON_STYLES),
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+_COUNTDOWN = vol.Schema(
+    {
+        vol.Required("until"): _aware_timestamp,
+        vol.Optional("label", default=""): vol.All(str, vol.Length(max=40)),
+    },
+    extra=vol.REMOVE_EXTRA,
+)
 
 _PAYLOAD = vol.Schema(
     {
@@ -36,6 +77,11 @@ _PAYLOAD = vol.Schema(
         vol.Optional("duration"): vol.All(vol.Coerce(int), vol.Range(min=BANNER_SECONDS[0], max=BANNER_SECONDS[1])),
         vol.Optional("repeat_every"): vol.All(vol.Coerce(int), vol.In(REPEAT_EVERY)),
         vol.Optional("repeat_times"): vol.All(vol.Coerce(int), vol.In(REPEAT_TIMES)),
+        # A question: one to three buttons, answered once, optionally against a clock.
+        vol.Optional("tag"): vol.All(str, vol.Match(TAG_RE)),
+        vol.Optional("actions"): vol.All(
+            [_BUTTON], vol.Length(min=1, max=MAX_BUTTONS), _distinct_actions),
+        vol.Optional("countdown"): _COUNTDOWN,
     },
     extra=vol.REMOVE_EXTRA,
 )
@@ -60,6 +106,11 @@ def shared_id(context_id: str | None, data: dict[str, Any]) -> str | None:
 def payload(data: dict[str, Any], notification_id: str | None = None) -> dict[str, Any]:
     """What a panel receives, validated, with an id and the time it was sent."""
     value = _PAYLOAD(dict(data))
+    if "actions" in value:
+        # A question has to stop the room, so it is always an important one.
+        value["importance"] = "important"
+    elif "countdown" in value:
+        raise vol.Invalid("a countdown needs actions to count down to", path=["countdown"])
     value["id"] = notification_id or uuid.uuid4().hex
     value["sent_at"] = datetime.now(UTC).isoformat()
     return value
@@ -94,6 +145,7 @@ def resolve_panels(
         if panel is not None:
             panel_for[device.id] = panel
             area_of[device.id] = device.area_id
+    named = _ids(target.get("device_id")) + _ids(target.get("entity_id")) + _ids(target.get("area_id"))
     wanted_devices = _ids(target.get("device_id"))
     wanted_devices += [
         device_id
@@ -103,6 +155,9 @@ def resolve_panels(
     areas = set(_ids(target.get("area_id")))
     wanted_devices += [device_id for device_id, area in area_of.items() if area in areas]
     panels: list[str] = []
+    if not named:
+        # No target at all is every panel, like a notification to the house.
+        return list(dict.fromkeys(panel_for.values()))
     for device_id in wanted_devices:
         panel = panel_for.get(device_id)
         if panel is not None and panel not in panels:
@@ -137,10 +192,19 @@ async def deliver(hass: HomeAssistant, panels: list[str], data: dict[str, Any]) 
     return delivered
 
 
+def _readable(err: vol.Invalid) -> str:
+    first = err.errors[0] if isinstance(err, vol.MultipleInvalid) else err
+    where = ".".join(str(part) for part in first.path)
+    return f"{where}: {first.msg}" if where else first.msg
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     async def notify(call: ServiceCall) -> None:
-        data = payload({key: value for key, value in call.data.items()
-                        if key not in ("device_id", "area_id", "entity_id")})
+        try:
+            data = payload({key: value for key, value in call.data.items()
+                            if key not in ("device_id", "area_id", "entity_id")})
+        except vol.Invalid as err:
+            raise ServiceValidationError(_readable(err)) from err
         target = {key: call.data.get(key) for key in ("device_id", "area_id", "entity_id")}
         await deliver(hass, panels_for_targets(hass, target), data)
 

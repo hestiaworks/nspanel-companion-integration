@@ -123,6 +123,73 @@ class Overrides(unittest.TestCase):
         with self.assertRaises(vol.Invalid):
             notify_service.payload({"message": "x", "repeat_every": 45})
 
+KEEP = {"action": "KEEP", "title": "Keep on", "style": "primary"}
+OFF = {"action": "OFF", "title": "Turn off"}
+
+
+class Buttons(unittest.TestCase):
+    def test_buttons_imply_important_and_default_to_normal_style(self):
+        v = notify_service.payload({"message": "m", "actions": [KEEP, OFF]})
+        self.assertEqual("important", v["importance"])
+        self.assertEqual("normal", v["actions"][1]["style"])
+        self.assertEqual("m", v["message"])  # old apps still read these
+
+    def test_button_rules(self):
+        for bad in ([], [KEEP] * 4, [{"action": "keep", "title": "x"}],
+                    [{"action": "A", "title": "x" * 25}],
+                    [{"action": "A", "title": "x", "style": "loud"}], [KEEP, dict(KEEP)]):
+            with self.subTest(bad=bad), self.assertRaises(vol.Invalid):
+                notify_service.payload({"message": "m", "actions": bad})
+
+    def test_tag_rule(self):
+        self.assertEqual("backup_power_keep-1796", notify_service.payload(
+            {"message": "m", "tag": "backup_power_keep-1796"})["tag"])
+        for bad in ("Upper", "a b", "x" * 81, ""):
+            with self.subTest(bad=bad), self.assertRaises(vol.Invalid):
+                notify_service.payload({"message": "m", "tag": bad})
+
+    def test_countdown_needs_an_offset_and_buttons(self):
+        ok = notify_service.payload({
+            "message": "m", "actions": [KEEP],
+            "countdown": {"until": "2026-12-02T16:08:00+02:00", "label": "AC turns off in"}})
+        self.assertEqual("AC turns off in", ok["countdown"]["label"])
+        self.assertEqual("2026-12-02T16:08:00+02:00", ok["countdown"]["until"])
+        for bad in ({"until": "2026-12-02T16:08:00"}, {"until": "soon"},
+                    {"until": "2026-12-02T16:08:00+02:00", "label": "x" * 41}):
+            with self.subTest(bad=bad), self.assertRaises(vol.Invalid):
+                notify_service.payload({"message": "m", "actions": [KEEP], "countdown": bad})
+        with self.assertRaises(vol.Invalid):
+            notify_service.payload({"message": "m", "countdown": {"until": "2026-12-02T16:08:00+02:00"}})
+
+    def test_a_plain_notification_carries_none_of_it(self):
+        v = notify_service.payload({"message": "m"})
+        self.assertTrue({"actions", "countdown", "tag"}.isdisjoint(v))
+
+
+class EveryPanel(unittest.TestCase):
+    def test_an_empty_target_is_every_panel(self):
+        self.assertEqual({"living-room", "hall", "bedroom"}, set(resolve({})))
+        self.assertEqual({"living-room", "hall", "bedroom"},
+                         set(resolve({"device_id": [], "area_id": None})))
+
+    def test_a_target_that_names_something_else_is_not_every_panel(self):
+        self.assertEqual([], resolve({"entity_id": ["light.lamp"]}))
+        self.assertEqual([], resolve({"area_id": ["garden"]}))
+
+
+class Refusal(unittest.IsolatedAsyncioTestCase):
+    async def test_a_bad_payload_is_a_readable_error(self):
+        registered = {}
+        hass = types.SimpleNamespace(
+            data={}, services=types.SimpleNamespace(
+                async_register=lambda domain, name, fn: registered.setdefault(name, fn)))
+        notify_service.async_register_services(hass)
+        call = types.SimpleNamespace(data={"message": "m", "actions": []})
+        with self.assertRaises(notify_service.ServiceValidationError) as caught:
+            await registered["notify"](call)
+        self.assertIn("actions", str(caught.exception))
+
+
 class FakeSocket:
     def __init__(self, closed=False):
         self.closed = closed

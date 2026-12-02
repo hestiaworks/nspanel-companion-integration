@@ -93,6 +93,28 @@ opened from the badge in its status strip. Optional fields override the panel's
 settings for one notification: `sound`, `duration` (seconds a banner stays) and
 `repeat_every` / `repeat_times`.
 
+Leave the target out and the notification goes to every panel.
+
+To ask a question, add `actions` (one to three buttons) and, if the answer is
+time-limited, a `countdown`. A notification with buttons is always important.
+`tag` names the question, so a newer one with the same tag replaces it:
+
+```yaml
+action: nspanel_companion.notify
+data:
+  message: Mains power is out. The air conditioning will switch off soon.
+  tag: backup_power_keep
+  actions:
+    - action: KEEP        # capitals, digits and underscores
+      title: Keep on      # up to 24 characters
+      style: primary      # or: destructive, normal (the default)
+    - action: OFF
+      title: Turn off
+  countdown:
+    until: "2026-12-02T16:08:00+02:00"   # must include the UTC offset
+    label: AC turns off in
+```
+
 Each panel also has two notify entities, *Notifications* and *Important
 notifications*, so anything that sends with `notify.send_message` — including
 blueprints that ask for notify targets — can reach a panel. Choosing the entity

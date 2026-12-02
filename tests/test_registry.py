@@ -36,10 +36,19 @@ class FakeStore:
 
 
 storage.Store = FakeStore
+exceptions = types.ModuleType("homeassistant.exceptions")
+
+
+class ServiceValidationError(Exception):
+    pass
+
+
+exceptions.ServiceValidationError = ServiceValidationError
 helpers.device_registry = device_registry
 helpers.dispatcher = dispatcher
 sys.modules.setdefault("homeassistant", homeassistant)
 sys.modules.setdefault("homeassistant.core", core)
+sys.modules.setdefault("homeassistant.exceptions", exceptions)
 sys.modules.setdefault("homeassistant.helpers", helpers)
 sys.modules.setdefault("homeassistant.helpers.device_registry", device_registry)
 sys.modules.setdefault("homeassistant.helpers.storage", storage)

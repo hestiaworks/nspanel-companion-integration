@@ -72,3 +72,22 @@ notify:
             - "5"
             - "10"
           translation_key: repeat_times
+    tag:
+      example: "backup_power_keep"
+      selector:
+        text:
+    actions:
+      example: |
+        - action: KEEP
+          title: Keep on
+          style: primary
+        - action: OFF
+          title: Turn off
+      selector:
+        object:
+    countdown:
+      example: |
+        until: "2026-12-02T16:08:00+02:00"
+        label: AC turns off in
+      selector:
+        object:

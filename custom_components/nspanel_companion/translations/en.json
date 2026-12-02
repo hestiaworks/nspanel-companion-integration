@@ -92,6 +92,18 @@
         "repeat_times": {
           "name": "Stop repeating after",
           "description": "How many times it rings again, or until it is answered."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "Names this question, so a newer one with the same tag replaces it. Lowercase letters, digits and _ . : - only."
+        },
+        "actions": {
+          "name": "Buttons",
+          "description": "One to three buttons, each with an action name (capitals, digits and underscores), a title of up to 24 characters and an optional style: primary, destructive or normal. A notification with buttons is always important."
+        },
+        "countdown": {
+          "name": "Countdown",
+          "description": "Shows a clock on the question: until, a time with its UTC offset, and an optional label of up to 40 characters. Needs buttons."
         }
       }
     }
