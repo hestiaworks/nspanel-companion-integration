@@ -9,8 +9,9 @@ from aiohttp import WSMsgType, web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.util import dt as dt_util
 from homeassistant.core import callback
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
+from . import backup_power_link
 from .pairing import PairingManager
 from .history import RANGE_BUCKETS, bucket, bucket_bounds, summarise
 from .intercom import CallBook, enabled_for, roster_audience, send_quietly, visible_layout
@@ -144,6 +145,14 @@ class PanelWebSocketView(HomeAssistantView):
             return _refused(reason)
         layout = visible_layout(registry.layout(panel_id) or {})
         entities = allowed_entity_ids(layout, self._hass.states.async_entity_ids())
+        # Backup power's entities are streamed read-only: they join what the
+        # panel sees, never `entities`, which gates every control, schedule
+        # and history request.
+        def backup_roles() -> dict[str, str]:
+            return backup_power_link.roles(er.async_get(self._hass).entities.values())
+
+        roles = backup_roles()
+        streamed = backup_power_link.streamed(entities, roles)
         doorbell_config = layout.get("doorbell") or {}
         socket = web.WebSocketResponse(heartbeat=20)
         await socket.prepare(request)
@@ -155,8 +164,9 @@ class PanelWebSocketView(HomeAssistantView):
             "type": "initial_states",
             "server_time_ms": int(time.time() * 1000),
             "server_timezone": self._hass.config.time_zone,
-            "states": [state_json(state) for entity_id in entities if (state := self._hass.states.get(entity_id))],
+            "states": [state_json(state) for entity_id in streamed if (state := self._hass.states.get(entity_id))],
         })
+        await socket.send_json(backup_power_link.message(roles))
         schedules: ScheduleManager = self._hass.data[DOMAIN][DATA_SCHEDULES]
         await socket.send_json({"type": "schedules", "schedules": schedules.list_for(entities)})
 
@@ -275,7 +285,7 @@ class PanelWebSocketView(HomeAssistantView):
 
         @callback
         def state_changed(event) -> None:
-            nonlocal entities
+            nonlocal entities, streamed
             state = event.data.get("new_state")
             old_state = event.data.get("old_state")
             # An entity appearing or vanishing changes what this panel may
@@ -296,7 +306,8 @@ class PanelWebSocketView(HomeAssistantView):
             # rare; an ordinary state change cannot alter the set.
             if old_state is None or state is None:
                 entities = allowed_entity_ids(layout, self._hass.states.async_entity_ids())
-            if state is not None and state.entity_id in entities and not socket.closed:
+                streamed = backup_power_link.streamed(entities, roles)
+            if state is not None and state.entity_id in streamed and not socket.closed:
                 self._hass.async_create_task(socket.send_json({"type": "state_changed", "state": state_json(state)}))
                 if state.entity_id.startswith("weather."):
                     self._hass.async_create_task(send_forecast([state.entity_id], "daily"))
@@ -361,6 +372,24 @@ class PanelWebSocketView(HomeAssistantView):
 
         unsub_state = self._hass.bus.async_listen("state_changed", state_changed)
         unsub_doorbell = self._hass.bus.async_listen("nspanel_doorbell", doorbell)
+
+        @callback
+        def registry_updated(event) -> None:
+            """Tell the panel when Backup power appears, goes or changes ids."""
+            nonlocal roles, streamed
+            found = backup_roles()
+            if found == roles or socket.closed:
+                return
+            roles = found
+            before = streamed
+            streamed = backup_power_link.streamed(entities, roles)
+            self._hass.async_create_task(socket.send_json(backup_power_link.message(roles)))
+            for entity_id in streamed - before:
+                if state := self._hass.states.get(entity_id):
+                    self._hass.async_create_task(socket.send_json(
+                        {"type": "state_changed", "state": state_json(state)}))
+
+        unsub_registry = self._hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, registry_updated)
         sockets = self._hass.data.setdefault(DOMAIN, {}).setdefault(DATA_PANEL_SOCKETS, {})
         sockets[panel_id] = socket
         registry.record_event(panel_id, "Websocket connected")
@@ -599,6 +628,7 @@ class PanelWebSocketView(HomeAssistantView):
         finally:
             unsub_state()
             unsub_doorbell()
+            unsub_registry()
             # Only clear the entry if it is still this connection: a panel
             # that reconnected before this one unwound has already replaced
             # it, and dropping that would lose the live socket.

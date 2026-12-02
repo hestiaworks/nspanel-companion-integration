@@ -140,6 +140,13 @@ class FrontendContractTest(unittest.TestCase):
         source = (ROOT / "custom_components/nspanel_companion/http.py").read_text()
         self.assertIn('"panel_name": record.get("name")', source)
 
+    def test_backup_power_is_streamed_read_only(self):
+        """Its states reach panels, but nothing it adds becomes controllable."""
+        source = (ROOT / "custom_components/nspanel_companion/http.py").read_text()
+        self.assertIn("EVENT_ENTITY_REGISTRY_UPDATED", source)
+        self.assertIn("backup_power_link", source)
+        self.assertIn("service_allowed(entity_id, domain, service, entities)", source)
+
     def test_panel_asset_version_matches_the_manifest(self):
         """A stale query string serves the cached panel after a HACS update.
 
