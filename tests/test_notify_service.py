@@ -182,7 +182,7 @@ class Refusal(unittest.IsolatedAsyncioTestCase):
         registered = {}
         hass = types.SimpleNamespace(
             data={}, services=types.SimpleNamespace(
-                async_register=lambda domain, name, fn: registered.setdefault(name, fn)))
+                async_register=lambda domain, name, fn, **_: registered.setdefault(name, fn)))
         notify_service.async_register_services(hass)
         call = types.SimpleNamespace(data={"message": "m", "actions": []})
         with self.assertRaises(notify_service.ServiceValidationError) as caught:
@@ -219,6 +219,21 @@ class Deliver(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([{"type": "notification", "data": {"message": "x"}}], living.sent)
         self.assertEqual([], hall.sent)
 
+
+class Clear(unittest.IsolatedAsyncioTestCase):
+    async def test_clear_reaches_every_connected_panel_whatever_its_sync_setting(self):
+        registered = {}
+        living, hall = FakeSocket(), FakeSocket()
+        hass = types.SimpleNamespace(
+            data={DOMAIN: {"panel_sockets": {"living-room": living, "hall": hall},
+                           "layouts": {"hall": {"notifications": {"sync": False}}}}},
+            services=types.SimpleNamespace(
+                async_register=lambda domain, name, fn, **_: registered.setdefault(name, fn)))
+        notify_service.async_register_services(hass)
+        await registered["clear_notification"](types.SimpleNamespace(data={"tag": "t", "result": "Done"}))
+        expected = [{"type": "notification_cleared", "tag": "t", "result": "Done"}]
+        self.assertEqual(expected, living.sent)
+        self.assertEqual(expected, hall.sent)
 
 
 class SharedId(unittest.TestCase):

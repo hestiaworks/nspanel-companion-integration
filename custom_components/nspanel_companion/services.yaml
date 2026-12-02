@@ -91,3 +91,15 @@ notify:
         label: AC turns off in
       selector:
         object:
+
+clear_notification:
+  fields:
+    tag:
+      required: true
+      example: "backup_power_keep"
+      selector:
+        text:
+    result:
+      example: "Kept on, answered on the phone"
+      selector:
+        text:

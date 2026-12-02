@@ -115,6 +115,13 @@ data:
     label: AC turns off in
 ```
 
+When the question is answered somewhere else, close it on the panels with
+**NSPanel Companion: Clear notification** (`tag`, and an optional `result`
+line of up to 120 characters). It reaches every connected panel. A question a
+panel has already answered is left as it is, and the first answer stands. The
+integration remembers questions for 24 hours, so a late tap on a panel that
+missed the answer is told "already answered".
+
 Each panel also has two notify entities, *Notifications* and *Important
 notifications*, so anything that sends with `notify.send_message` — including
 blueprints that ask for notify targets — can reach a panel. Choosing the entity

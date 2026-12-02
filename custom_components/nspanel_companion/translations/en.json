@@ -106,6 +106,20 @@
           "description": "Shows a clock on the question: until, a time with its UTC offset, and an optional label of up to 40 characters. Needs buttons."
         }
       }
+    },
+    "clear_notification": {
+      "name": "Clear notification",
+      "description": "Closes the notification or question with this tag on every connected panel. If a panel already answered it, nothing changes.",
+      "fields": {
+        "tag": {
+          "name": "Tag",
+          "description": "The tag the notification was sent with."
+        },
+        "result": {
+          "name": "Result",
+          "description": "A line shown on the closed question, such as how it was answered. Up to 120 characters."
+        }
+      }
     }
   },
   "selector": {

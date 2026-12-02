@@ -12,6 +12,8 @@ DATA_TEST_CALLS = "test_calls"
 # One call book for the whole integration: who is in a call with whom.
 DATA_CALL_BOOK = "call_book"
 DATA_NOTIFICATION_SYNC = "notification_sync"
+# Questions asked of panels and their answers, for a day.
+DATA_NOTIFICATION_ACTIONS = "notification_actions"
 DATA_SCRYPTED_DISCOVERY = "scrypted_discovery"
 DATA_PANEL_DISCOVERY = "panel_discovery"
 STORAGE_KEY = f"{DOMAIN}.panels"

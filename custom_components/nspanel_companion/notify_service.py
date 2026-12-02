@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 import hashlib
 import re
+import time
 import uuid
 
 import voluptuous as vol
@@ -21,10 +22,12 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .const import DATA_PANEL_SOCKETS, DOMAIN
+from .const import DATA_NOTIFICATION_ACTIONS, DATA_PANEL_SOCKETS, DOMAIN
+from .notification_actions import ActionLog, cleared_message
 from .notifications import BANNER_SECONDS, NOTIFICATION_SOUNDS, REPEAT_EVERY, REPEAT_TIMES
 
 SERVICE_NOTIFY = "notify"
+SERVICE_CLEAR = "clear_notification"
 IMPORTANCE = ("normal", "important")
 ACTION_RE = re.compile(r"^[A-Z0-9_]{1,64}$")
 TAG_RE = re.compile(r"^[a-z0-9_.:-]{1,80}$")
@@ -176,8 +179,12 @@ def panels_for_targets(hass: HomeAssistant, target: dict[str, Any]) -> list[str]
     return resolve_panels(devices, entity_devices, target)
 
 
-async def deliver(hass: HomeAssistant, panels: list[str], data: dict[str, Any]) -> int:
-    """Send to each panel that is listening; return how many were."""
+def action_log(hass: HomeAssistant) -> ActionLog:
+    return hass.data.setdefault(DOMAIN, {}).setdefault(DATA_NOTIFICATION_ACTIONS, ActionLog())
+
+
+async def send_to(hass: HomeAssistant, panels: list[str], message: dict[str, Any]) -> int:
+    """Send one message to each listed panel that is connected; return how many were."""
     sockets = hass.data.get(DOMAIN, {}).get(DATA_PANEL_SOCKETS, {})
     delivered = 0
     for panel_id in panels:
@@ -185,11 +192,16 @@ async def deliver(hass: HomeAssistant, panels: list[str], data: dict[str, Any]) 
         if socket is None or socket.closed:
             continue
         try:
-            await socket.send_json({"type": "notification", "data": data})
+            await socket.send_json(message)
         except Exception:  # noqa: BLE001 - a panel that went away mid-send
             continue
         delivered += 1
     return delivered
+
+
+async def deliver(hass: HomeAssistant, panels: list[str], data: dict[str, Any]) -> int:
+    """Send a notification to each panel that is listening; return how many were."""
+    return await send_to(hass, panels, {"type": "notification", "data": data})
 
 
 def _readable(err: vol.Invalid) -> str:
@@ -206,6 +218,22 @@ def async_register_services(hass: HomeAssistant) -> None:
         except vol.Invalid as err:
             raise ServiceValidationError(_readable(err)) from err
         target = {key: call.data.get(key) for key in ("device_id", "area_id", "entity_id")}
+        action_log(hass).sent(data, time.time())
         await deliver(hass, panels_for_targets(hass, target), data)
 
+    async def clear_notification(call: ServiceCall) -> None:
+        tag, result = call.data["tag"], call.data.get("result")
+        if not action_log(hass).clear(tag, result, time.time()):
+            return
+        # Every connected panel, whatever its notification-sync setting: this
+        # closes a question, it is not read-state sync.
+        sockets = hass.data.get(DOMAIN, {}).get(DATA_PANEL_SOCKETS, {})
+        await send_to(hass, list(sockets), cleared_message(tag, result))
+
     hass.services.async_register(DOMAIN, SERVICE_NOTIFY, notify)
+    hass.services.async_register(
+        DOMAIN, SERVICE_CLEAR, clear_notification,
+        schema=vol.Schema({
+            vol.Required("tag"): vol.All(str, vol.Match(TAG_RE)),
+            vol.Optional("result"): vol.All(str, vol.Length(max=120)),
+        }))
