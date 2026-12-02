@@ -65,8 +65,11 @@ class FindPanelsTest(unittest.TestCase):
         self.assertRegex(phone_css(), r"\.dialog \.dialog-head \{[^}]*env\(safe-area-inset-top")
 
     def test_back_closes_it(self):
-        self.assertIn('history.pushState({ nspanelDialog: "finder" }, "")', method("async openPanelFinder"))
+        self.assertIn("history.pushState({ nspanelDialog: this.finderStep }, \"\")", method("async openPanelFinder"))
         self.assertIn("history.back()", method("closePanelFinder"))
+        # A step left over from before a reload must not count as this one.
+        self.assertNotIn('nspanelDialog === "finder"', SOURCE)
+        self.assertNotIn('nspanelDialog !== "finder"', SOURCE)
         handler = SOURCE[SOURCE.index("this.routeHandler = "):]
         handler = handler[:handler.index("};") + 2]
         self.assertIn("this.panelFinderOpen", handler)

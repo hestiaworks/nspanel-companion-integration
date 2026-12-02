@@ -190,7 +190,7 @@ class NSPanelCompanionPanel extends HTMLElement {
     /** Which top-level screen is showing: "home" or "integrations". */
     this.view = window.location.hash === "#integrations" ? "integrations" : "home";
     this.routeHandler = () => {
-      if (this.panelFinderOpen && history.state?.nspanelDialog !== "finder") {
+      if (this.panelFinderOpen && history.state?.nspanelDialog !== this.finderStep) {
         this.panelFinderOpen = false;
         this.pairingSelection = null;
         this.discoveredPanels = [];
@@ -344,7 +344,13 @@ class NSPanelCompanionPanel extends HTMLElement {
     // A step in the history, so the phone's Back closes the dialog. On a
     // phone it covers the whole screen, Home Assistant's own header
     // included, and Back was the only way out anyone would try.
-    if (!this.panelFinderOpen) history.pushState({ nspanelDialog: "finder" }, "");
+    // Tagged with this opening, because a browser keeps history.state across
+    // a reload: an untagged step left from before it read as "the finder is
+    // still on top" and took a second ✕ to get past.
+    if (!this.panelFinderOpen) {
+      this.finderStep = `finder-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      history.pushState({ nspanelDialog: this.finderStep }, "");
+    }
     this.panelFinderOpen = true;
     this.pairingSelection = null;
     this.discoveredPanels = [];
@@ -354,7 +360,7 @@ class NSPanelCompanionPanel extends HTMLElement {
 
   closePanelFinder() {
     // Undo the step it added; popstate then closes it here.
-    if (history.state?.nspanelDialog === "finder") { history.back(); return; }
+    if (this.finderStep && history.state?.nspanelDialog === this.finderStep) { history.back(); return; }
     this.panelFinderOpen = false;
     this.pairingSelection = null;
     this.discoveredPanels = [];
@@ -438,7 +444,7 @@ class NSPanelCompanionPanel extends HTMLElement {
         code: String(values.get("code") || ""),
       });
       // Take back the history step the dialog added, so Back does not land on it.
-      if (history.state?.nspanelDialog === "finder") history.back();
+      if (this.finderStep && history.state?.nspanelDialog === this.finderStep) history.back();
       this.panelFinderOpen = false;
       this.pairingSelection = null;
       this.discoveredPanels = [];
@@ -4118,7 +4124,8 @@ button.save-state.bad:hover { background:none; }
   .save-bar.idle { display:none; }
   .save-bar .save-state { flex:1; min-width:0; font-size:14px; }
   .save-bar button { flex:none; height:44px; }
-  .chrome ~ main, .chrome ~ .editor { padding-bottom:calc(88px + env(safe-area-inset-bottom, 0px)); }
+  .chrome:has(.save-bar:not(.idle)) ~ main,
+  .chrome:has(.save-bar:not(.idle)) ~ .editor { padding-bottom:calc(88px + env(safe-area-inset-bottom, 0px)); }
 
   .tabs { padding:0 8px; scrollbar-width:none; }
   .tabs::-webkit-scrollbar { display:none; }
