@@ -8,11 +8,13 @@ tap, without the integration remembering anything across a restart.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
 KEEP_SECONDS = 24 * 3600
+EVENT = "nspanel_companion_notification_action"
 
 
 class Outcome(Enum):
@@ -100,3 +102,42 @@ def answered_message(a: Answer, already: bool) -> dict[str, Any]:
 
 def cleared_message(tag: str, result: str | None) -> dict[str, Any]:
     return {"type": "notification_cleared", "tag": tag, "result": result or ""}
+
+
+async def handle(
+    data: dict[str, Any],
+    sender: str,
+    *,
+    sender_name: str,
+    sender_device: str | None,
+    log: ActionLog,
+    connected: Iterable[str],
+    tell: Callable[[str, dict[str, Any]], Awaitable[None]],
+    fire: Callable[[str, dict[str, Any]], None],
+    record_event: Callable[[str, str, str], None],
+    now: float,
+) -> None:
+    """A panel's answer to a question: the first one fires the event, nothing else acts.
+
+    Deliberately calls no service. The answer reaches automations only as
+    the event, and every panel hears it whatever its notification-sync
+    setting, because it closes a question rather than syncing read state.
+    """
+    nid, action, tag = data.get("id"), data.get("action"), data.get("tag")
+    if not isinstance(nid, str) or not isinstance(action, str):
+        record_event(sender, "Ignored a notification answer: malformed", "warn")
+        return
+    outcome, answer = log.answer(nid, action, sender_name, now)
+    if outcome is Outcome.NOT_OFFERED:
+        record_event(sender, f"Ignored a notification answer: {action!r} was not offered", "warn")
+    elif outcome is Outcome.ACCEPTED:
+        fire(EVENT, {
+            "tag": answer.tag, "action": answer.action, "notification_id": nid,
+            "panel_id": sender, "panel_name": sender_name, "device_id": sender_device,
+        })
+        message = answered_message(answer, False)
+        for panel in connected:
+            await tell(panel, message)
+    else:
+        known = answer or Answer(nid, tag if isinstance(tag, str) else None, None, None, None, None)
+        await tell(sender, answered_message(known, True))

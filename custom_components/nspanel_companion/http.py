@@ -9,12 +9,15 @@ from aiohttp import WSMsgType, web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.util import dt as dt_util
 from homeassistant.core import callback
+from homeassistant.helpers import device_registry as dr
 
 from .pairing import PairingManager
 from .history import RANGE_BUCKETS, bucket, bucket_bounds, summarise
 from .intercom import CallBook, enabled_for, roster_audience, send_quietly, visible_layout
+from .notification_actions import handle as handle_action
 from .notification_sync import SyncLog, handle as handle_sync, replay_message as sync_replay_message
 from .const import DATA_TEST_CALLS, DATA_CALL_BOOK, DATA_NOTIFICATION_SYNC, DATA_PANEL_SOCKETS, DATA_PAIRINGS, DATA_WEBSOCKET_REGISTERED, DATA_SCHEDULES, DOMAIN
+from .notify_service import action_log
 from .registry import PanelRegistry
 from .permissions import allowed_entity_ids, service_allowed
 from .schedules import ScheduleManager
@@ -554,6 +557,28 @@ class PanelWebSocketView(HomeAssistantView):
                             connected=list(sockets),
                             log=sync_log,
                             tell=tell,
+                            record_event=registry.record_event,
+                            now=time.time(),
+                        )
+                        continue
+                    if data.get("type") == "notification_action":
+                        # The only thing a panel's answer can do is fire an
+                        # event; it never reaches a service.
+                        device = dr.async_get(self._hass).async_get_device(
+                            identifiers={(DOMAIN, panel_id)},
+                        )
+                        await handle_action(
+                            data, panel_id,
+                            sender_name=next(
+                                (r.get("name") for r in registry.list_public()
+                                 if r["panel_id"] == panel_id),
+                                None,
+                            ) or panel_id,
+                            sender_device=device.id if device else None,
+                            log=action_log(self._hass),
+                            connected=list(sockets),
+                            tell=tell,
+                            fire=self._hass.bus.async_fire,
                             record_event=registry.record_event,
                             now=time.time(),
                         )

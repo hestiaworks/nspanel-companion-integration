@@ -208,6 +208,12 @@ class FrontendContractTest(unittest.TestCase):
         self.assertIn('"panel_event"', source)
         self.assertIn("record_event", source)
 
+    def test_a_panel_answer_is_routed_before_the_service_fall_through(self):
+        source = (ROOT / "custom_components/nspanel_companion/http.py").read_text()
+        self.assertIn('"notification_action"', source)
+        self.assertIn("handle_action(", source)
+        self.assertLess(source.index("handle_action("), source.index('!= "call_service"'))
+
 
 if __name__ == "__main__":
     unittest.main()
