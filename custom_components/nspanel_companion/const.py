@@ -22,7 +22,7 @@ PANEL_URL_PATH = "nspanel-companion"
 # Keep in step with the manifest version: HACS offers updates from the manifest,
 # and browsers keep serving the cached panel until this query string changes.
 # A drift between the two ships new code that the browser never loads.
-PANEL_MODULE_URL = "/nspanel_companion/frontend/nspanel-companion-panel.js?v=0.81.1"
+PANEL_MODULE_URL = "/nspanel_companion/frontend/nspanel-companion-panel.js?v=0.81.2"
 # The dashboard card, busted by the same version for the same reason.
-CARD_MODULE_URL = "/nspanel_companion/frontend/nspanel-companion-card.js?v=0.81.1"
+CARD_MODULE_URL = "/nspanel_companion/frontend/nspanel-companion-card.js?v=0.81.2"
 PAIRING_TTL_SECONDS = 300
