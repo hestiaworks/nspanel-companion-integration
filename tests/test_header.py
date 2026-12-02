@@ -75,9 +75,6 @@ class FindPanelsTest(unittest.TestCase):
         self.assertIn("this.panelFinderOpen", handler)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class PhoneLayoutTest(unittest.TestCase):
     """Found checking every page at 390px on 2 Dec 2026."""
@@ -97,3 +94,7 @@ class PhoneLayoutTest(unittest.TestCase):
                 self.assertRegex(SOURCE, rf'<input name="{name}"[^>]*data-unit="{re.escape(unit)}"')
         self.assertNotRegex(SOURCE, r'type="number"[^>]*value="\$\{[^}]*\}"> (seconds|dBm|%)')
         self.assertIn('<span class="stp-unit">${unit}</span>', SOURCE)
+
+
+if __name__ == "__main__":
+    unittest.main()
