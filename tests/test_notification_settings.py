@@ -36,6 +36,29 @@ class Defaults(unittest.TestCase):
         self.assertNotIn("dnd", block["important"])
 
 
+class Question(unittest.TestCase):
+    """A notification with buttons: its own sound and its own quiet-hours behaviour."""
+
+    def test_until_set_it_rings_as_the_important_settings_say(self):
+        block = notifications.normalize_notifications(
+            {"important": {"sound": "notify_double", "volume": 30, "repeat_every": 60, "repeat_times": 5}}, {}, {})
+        self.assertEqual({"sound": "notify_double", "volume": 30, "repeat_every": 60, "repeat_times": 5, "dnd": "ring"},
+                         block["question"])
+
+    def test_its_own_settings_win(self):
+        block = notifications.normalize_notifications(
+            {"important": {"sound": "notify_double"},
+             "question": {"sound": "notify_soft", "volume": 20, "dnd": "silent"}}, {}, {})
+        self.assertEqual("notify_soft", block["question"]["sound"])
+        self.assertEqual(20, block["question"]["volume"])
+        self.assertEqual("silent", block["question"]["dnd"])
+        self.assertEqual("notify_double", block["important"]["sound"])
+
+    def test_an_unknown_quiet_hours_behaviour_is_refused(self):
+        with self.assertRaises(ValueError):
+            notifications.normalize_notifications({"question": {"dnd": "loud"}}, {}, {})
+
+
 class Migration(unittest.TestCase):
     """The old fields keep working until a layout is republished."""
 

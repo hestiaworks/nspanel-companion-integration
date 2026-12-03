@@ -679,6 +679,13 @@ class NSPanelCompanionPanel extends HTMLElement {
           repeat_every: numberField(values, "notify_important_repeat_every", 0),
           repeat_times: numberField(values, "notify_important_repeat_times", 3),
         },
+        question: {
+          sound: String(values.get("notify_question_sound") || "off"),
+          volume: numberField(values, "notify_question_volume", 80),
+          repeat_every: numberField(values, "notify_question_repeat_every", 0),
+          repeat_times: numberField(values, "notify_question_repeat_times", 3),
+          dnd: String(values.get("dnd_question") || "ring"),
+        },
         dnd: {
           enabled: values.get("dnd_enabled") === "on",
           from: String(values.get("dnd_from") || "22:00"),
@@ -2536,6 +2543,8 @@ class NSPanelCompanionPanel extends HTMLElement {
     const everyChoices = [[0, "Never"], [30, "Every 30 seconds"], [60, "Every minute"], [120, "Every 2 minutes"], [300, "Every 5 minutes"]];
     const timesChoices = [[3, "3 times"], [5, "5 times"], [10, "10 times"], [0, "Until answered"]];
     const important = kind("important", { sound: "notify_alert", volume: 80, repeat_every: 0, repeat_times: 3 });
+    // Until saved once, a question rings as the important settings say, as the backend reads it.
+    const question = kind("question", { sound: important.sound, volume: important.volume, repeat_every: important.repeat_every, repeat_times: important.repeat_times, dnd: "ring" });
     const idleClose = block.idle_close ?? true;
     const idleSeconds = Number(block.idle_close_seconds ?? 60);
     const sync = block.sync ?? true;
@@ -2572,6 +2581,14 @@ class NSPanelCompanionPanel extends HTMLElement {
           <label class="quiet-behaviour${off}" data-quiet-behaviour>During quiet hours<span class="fixed-setting">Always rings</span></label>
           <small>Important notifications ignore quiet hours &mdash; that is what they are for. Send routine news as a normal notification.</small>
         </fieldset>
+        <fieldset class="notifications" aria-label="Question"><div class="band-label">Question</div>
+          ${soundField("Sound", "notify_question_sound", question.sound, "notify_question_volume", question.volume, "panel-general", NOTIFICATION_SOUNDS, true)}
+          ${choice("Repeat", "notify_question_repeat_every", question.repeat_every, everyChoices)}
+          ${choice("Stop after", "notify_question_repeat_times", question.repeat_times, timesChoices)}
+          <small>A notification with buttons to answer, such as Backup power asking about the AC. While it is unanswered, its sound plays again.</small>
+          ${behaviour("During quiet hours", "dnd_question", question.dnd)}
+          <small>Silent still shows the question, so it can be answered; whatever happens when nobody answers still happens.</small>
+        </fieldset>
         <fieldset class="notifications" aria-label="Notification screens"><div class="band-label">Notification screens</div>
           <label class="check"><input name="notify_idle_close" form="panel-general" type="checkbox" ${idleClose ? "checked" : ""}> Close when idle</label>
           <label class="idle-close-row${idleClose ? "" : " off"}" data-idle-close-row>After, seconds<input name="notify_idle_close_seconds" form="panel-general" type="number" min="15" max="300" value="${idleSeconds}"><small>15–300. The list, an opened notification and an important one close, and the panel is back on its page. An important one stays unread, as with LATER.</small></label>
@@ -2586,7 +2603,7 @@ class NSPanelCompanionPanel extends HTMLElement {
         <div class="settings-card notification-tests">
           <div class="band-label">Test on this panel</div>
           <div class="test-buttons">
-            ${[["doorbell", "Doorbell"], ["intercom", "Intercom call"], ["normal", "Notification"], ["important", "Important"]]
+            ${[["doorbell", "Doorbell"], ["intercom", "Intercom call"], ["normal", "Notification"], ["important", "Important"], ["question", "Question"]]
               .map(([kind, label]) => `<button type="button" data-notification-test="${kind}" ${this.busy || this.editor?.panel?.revoked ? "disabled" : ""}>${label}</button>`).join("")}
           </div>
           <small>Each one goes through the panel exactly as the real thing does, with the settings as published &mdash; publish first to try a change. Quiet hours apply. The intercom call rings from &ldquo;Test call&rdquo; and ends by itself after a few seconds; answering it just ends it.</small>

@@ -423,11 +423,11 @@ class SettingsAreActuallySaved(unittest.TestCase):
         self.assertIn("data-sound-volume", helper)
         self.assertNotIn('type="number"', helper)
 
-    def test_both_repeats_read_the_same(self):
-        # A regular and an important notification repeat the same way; the
-        # editor says so with the same words.
+    def test_every_repeat_reads_the_same(self):
+        # A regular, an important and a question notification repeat the same
+        # way; the editor says so with the same words.
         block = self._block("notifications")
-        self.assertEqual(2, block.count('choice("Repeat", '))
+        self.assertEqual(3, block.count('choice("Repeat", '))
         self.assertNotIn("Show again", block)
         self.assertNotIn("Repeat sound", block)
 

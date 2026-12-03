@@ -61,7 +61,13 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     # No dnd: an important notification always rings. That is the point of
     # it, so it is not a setting. It rings once unless asked to repeat.
     "important": {"sound": "notify_alert", "volume": 80, "repeat_every": 0, "repeat_times": 3},
+    # A notification with buttons. Sound, volume and repeats start as the
+    # panel's important ones, and it rings in quiet hours until told
+    # otherwise: a panel that updates rings for a question just as before.
+    "question": {"sound": "notify_alert", "volume": 80, "dnd": "ring", "repeat_every": 0, "repeat_times": 3},
 }
+#: What a question takes from the important settings when it has none of its own.
+_QUESTION_FROM_IMPORTANT = ("sound", "volume", "repeat_every", "repeat_times")
 
 #: How long a banner may stay, in seconds.
 BANNER_SECONDS = (3, 30)
@@ -78,12 +84,14 @@ _SOUNDS_FOR = {
     "intercom": DOORBELL_SOUNDS,
     "normal": NOTIFICATION_SOUNDS,
     "important": NOTIFICATION_SOUNDS,
+    "question": NOTIFICATION_SOUNDS,
 }
 _LABELS = {
     "doorbell": "Doorbell",
     "intercom": "Intercom",
     "normal": "Notification",
     "important": "Important notification",
+    "question": "Question",
 }
 
 
@@ -175,6 +183,8 @@ def normalize_notifications(
         given = raw.get(kind) or {}
         if not isinstance(given, dict):
             raise ValueError(f"{_LABELS[kind]} settings must be an object")
+        if kind == "question":
+            default = {**default, **{key: block["important"][key] for key in _QUESTION_FROM_IMPORTANT}}
         merged = {**default, **legacy.get(kind, {}), **given}
         entry: dict[str, Any] = {
             "sound": sound(merged["sound"], _SOUNDS_FOR[kind], _LABELS[kind].lower()),

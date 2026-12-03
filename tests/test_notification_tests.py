@@ -106,6 +106,16 @@ class Contract(unittest.TestCase):
                 self.assertIn(f'"{command}"', backend)
                 self.assertIn(f'type: "{command}"', panel)
 
+    def test_the_editor_saves_and_tests_a_question(self):
+        backend = (self.ROOT / "websocket.py").read_text()
+        panel = (self.ROOT / "frontend/nspanel-companion-panel.js").read_text()
+        self.assertIn('"important", "question"]', backend)
+        for field in ("notify_question_sound", "notify_question_volume", "notify_question_repeat_every",
+                      "notify_question_repeat_times", "dnd_question"):
+            with self.subTest(field=field):
+                self.assertEqual(2, panel.count(f'"{field}"'), field)  # drawn once, read back once
+        self.assertIn('["question", "Question"]', panel)
+
     def test_an_answered_test_call_is_ended_by_the_server(self):
         # Otherwise answering leaves the panel connecting to nobody.
         http = (self.ROOT / "http.py").read_text()

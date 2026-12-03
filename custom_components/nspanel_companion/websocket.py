@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -24,7 +26,7 @@ from .notifications import (
     in_quiet_hours,
     normalize_notifications,
 )
-from .notify_service import deliver, payload
+from .notify_service import action_log, deliver, payload
 from .pairing import PairingManager
 from .panel_discovery import PanelDiscovery
 from .registry import PanelRegistry
@@ -578,7 +580,7 @@ async def _ring_test_call(hass: HomeAssistant, panel_id: str, intercom: dict[str
 @websocket_api.websocket_command({
     vol.Required("type"): "nspanel_companion/notifications/test",
     vol.Required("panel_id"): str,
-    vol.Required("kind"): vol.In(["doorbell", "intercom", "normal", "important"]),
+    vol.Required("kind"): vol.In(["doorbell", "intercom", "normal", "important", "question"]),
 })
 async def ws_test_notification(hass, connection, msg) -> None:
     """Try one kind of alert on a real panel, as published.
@@ -597,6 +599,19 @@ async def ws_test_notification(hass, connection, msg) -> None:
             _fire_test_doorbell(hass, panel_id)
         elif kind == "intercom":
             await _ring_test_call(hass, panel_id, layout.get("intercom") or {})
+        elif kind == "question":
+            until = (dt_util.now() + timedelta(seconds=60)).replace(microsecond=0).isoformat()
+            data = payload({
+                "title": "Test: question",
+                "message": "Sent from the panel editor. Either answer just closes it; nothing else happens.",
+                "tag": "editor_test_question",
+                "actions": [{"action": "TEST_OK", "title": "OK", "style": "normal"},
+                            {"action": "TEST_NO", "title": "Not now", "style": "normal"}],
+                "countdown": {"until": until, "label": "Answer within"},
+            })
+            # Recorded like any question, so the panel's answer closes it.
+            action_log(hass).sent(data, time.time())
+            await deliver(hass, [panel_id], data)
         else:
             important = kind == "important"
             await deliver(hass, [panel_id], payload({
