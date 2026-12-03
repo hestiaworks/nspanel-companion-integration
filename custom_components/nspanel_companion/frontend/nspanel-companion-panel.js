@@ -808,7 +808,9 @@ class NSPanelCompanionPanel extends HTMLElement {
       }[result.behaviour];
       this.notificationTestMessage = kind === "important" && result.quiet_hours
         ? "Sent. Quiet hours are on now, but important notifications ring anyway."
-        : `Sent to the panel.${result.quiet_hours && quiet ? ` ${quiet}` : ""}`;
+        : kind === "question" && result.quiet_hours && result.behaviour === "ring"
+          ? "Sent. Quiet hours are on now, but questions are set to ring anyway."
+          : `Sent to the panel.${result.quiet_hours && quiet ? ` ${quiet}` : ""}`;
     } catch (error) {
       this.notificationTestMessage = error?.message || "The test could not be sent.";
     } finally { this.busy = false; this.render(); }
@@ -2528,7 +2530,7 @@ class NSPanelCompanionPanel extends HTMLElement {
   }
 
   /**
-   * The Notifications tab: four sounds, quiet hours, and what each kind does
+   * The Notifications tab: five sounds, quiet hours, and what each kind does
    * inside them.
    *
    * A layout published before this block existed falls back to the old
@@ -2585,7 +2587,7 @@ class NSPanelCompanionPanel extends HTMLElement {
           ${soundField("Sound", "notify_question_sound", question.sound, "notify_question_volume", question.volume, "panel-general", NOTIFICATION_SOUNDS, true)}
           ${choice("Repeat", "notify_question_repeat_every", question.repeat_every, everyChoices)}
           ${choice("Stop after", "notify_question_repeat_times", question.repeat_times, timesChoices)}
-          <small>A notification with buttons to answer, such as Backup power asking about the AC. While it is unanswered, its sound plays again.</small>
+          <small>A notification with buttons to answer, such as Backup power asking about the AC. While it is unanswered, its sound plays again. It starts with the Important settings; once published, it keeps its own.</small>
           ${behaviour("During quiet hours", "dnd_question", question.dnd)}
           <small>Silent still shows the question, so it can be answered; whatever happens when nobody answers still happens.</small>
         </fieldset>
@@ -2606,7 +2608,7 @@ class NSPanelCompanionPanel extends HTMLElement {
             ${[["doorbell", "Doorbell"], ["intercom", "Intercom call"], ["normal", "Notification"], ["important", "Important"], ["question", "Question"]]
               .map(([kind, label]) => `<button type="button" data-notification-test="${kind}" ${this.busy || this.editor?.panel?.revoked ? "disabled" : ""}>${label}</button>`).join("")}
           </div>
-          <small>Each one goes through the panel exactly as the real thing does, with the settings as published &mdash; publish first to try a change. Quiet hours apply. The intercom call rings from &ldquo;Test call&rdquo; and ends by itself after a few seconds; answering it just ends it.</small>
+          <small>Each one goes through the panel exactly as the real thing does, with the settings as published &mdash; publish first to try a change. Quiet hours apply. The intercom call rings from &ldquo;Test call&rdquo; and ends by itself after a few seconds; answering it just ends it. The test question closes when either button is tapped, or a minute after its countdown runs out.</small>
           ${this.notificationTestMessage ? `<div class="notice" role="status">${escapeHtml(this.notificationTestMessage)}</div>` : ""}
         </div>`;
   }

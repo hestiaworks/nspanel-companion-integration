@@ -575,6 +575,19 @@ async def _ring_test_call(hass: HomeAssistant, panel_id: str, intercom: dict[str
     async_call_later(hass, TEST_CALL_SECONDS, end)
 
 
+def test_question(now) -> dict[str, Any]:
+    """The editor's test question: two harmless buttons and a minute to answer."""
+    until = (now + timedelta(seconds=60)).replace(microsecond=0).isoformat()
+    return payload({
+        "title": "Test: question",
+        "message": "Sent from the panel editor. Either answer just closes it; nothing else happens.",
+        "tag": "editor_test_question",
+        "actions": [{"action": "TEST_OK", "title": "OK", "style": "normal"},
+                    {"action": "TEST_NO", "title": "Not now", "style": "normal"}],
+        "countdown": {"until": until, "label": "Answer within"},
+    })
+
+
 @websocket_api.require_admin
 @websocket_api.async_response
 @websocket_api.websocket_command({
@@ -600,15 +613,7 @@ async def ws_test_notification(hass, connection, msg) -> None:
         elif kind == "intercom":
             await _ring_test_call(hass, panel_id, layout.get("intercom") or {})
         elif kind == "question":
-            until = (dt_util.now() + timedelta(seconds=60)).replace(microsecond=0).isoformat()
-            data = payload({
-                "title": "Test: question",
-                "message": "Sent from the panel editor. Either answer just closes it; nothing else happens.",
-                "tag": "editor_test_question",
-                "actions": [{"action": "TEST_OK", "title": "OK", "style": "normal"},
-                            {"action": "TEST_NO", "title": "Not now", "style": "normal"}],
-                "countdown": {"until": until, "label": "Answer within"},
-            })
+            data = test_question(dt_util.now())
             # Recorded like any question, so the panel's answer closes it.
             action_log(hass).sent(data, time.time())
             await deliver(hass, [panel_id], data)

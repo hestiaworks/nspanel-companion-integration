@@ -135,6 +135,23 @@ class FakeSocket:
         self.sent.append(message)
 
 
+class TestQuestion(unittest.TestCase):
+    """The editor's test question is a real one: valid, and answerable once recorded."""
+
+    def test_it_is_a_valid_question_the_panel_can_answer(self):
+        from datetime import datetime, timedelta, timezone
+        actions = load("notification_actions")
+        data = websocket.test_question(datetime(2026, 12, 3, 23, 30, tzinfo=timezone(timedelta(hours=2))))
+        self.assertEqual("editor_test_question", data["tag"])
+        self.assertEqual("2026-12-03T23:31:00+02:00", data["countdown"]["until"])
+        self.assertEqual(["TEST_OK", "TEST_NO"], [a["action"] for a in data["actions"]])
+        log = actions.ActionLog()
+        log.sent(data, 0)
+        outcome, answer = log.answer(data["id"], "TEST_OK", "Living Room", 1)
+        self.assertEqual(actions.Outcome.ACCEPTED, outcome)
+        self.assertEqual("OK", answer.action_title)
+
+
 class TestCallMessage(unittest.IsolatedAsyncioTestCase):
     """The panel is told a test call is a test, so auto-answer leaves it ringing."""
 
