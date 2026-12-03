@@ -174,7 +174,14 @@ def resolve_panels(
 
 
 def panels_for_targets(hass: HomeAssistant, target: dict[str, Any]) -> list[str]:
-    devices = dr.async_get(hass).devices.values()
+    # Only this integration's devices can be panels. Reading the whole registry
+    # through `.devices` is deprecated and stops working in Home Assistant 2027.9.
+    registry = dr.async_get(hass)
+    devices = [
+        device
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        for device in dr.async_entries_for_config_entry(registry, entry.entry_id)
+    ]
     entities = er.async_get(hass)
     entity_devices = {
         entity_id: entry.device_id

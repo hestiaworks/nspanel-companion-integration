@@ -268,6 +268,23 @@ class Records(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("KEEP", answer.action)
 
 
+class PanelLookup(unittest.TestCase):
+    """Home Assistant stops supporting reads of device_registry.devices in 2027.9."""
+
+    def test_panels_come_from_this_integrations_own_devices(self):
+        registry = mock.Mock(spec=[])  # any attribute read, such as .devices, fails
+        living = types.SimpleNamespace(id="dev-living", area_id=None, identifiers={(DOMAIN, "living-room")})
+        by_entry = {"entry-1": [living]}
+        hass = types.SimpleNamespace(config_entries=types.SimpleNamespace(
+            async_entries=lambda domain: [types.SimpleNamespace(entry_id="entry-1")] if domain == DOMAIN else []))
+        dr = notify_service.dr
+        with mock.patch.object(dr, "async_get", lambda hass: registry, create=True), \
+                mock.patch.object(dr, "async_entries_for_config_entry",
+                                  lambda reg, entry_id: by_entry[entry_id] if reg is registry else [], create=True), \
+                mock.patch.object(notify_service.er, "async_get", lambda hass: mock.Mock(), create=True):
+            self.assertEqual(["living-room"], notify_service.panels_for_targets(hass, {}))
+
+
 class SharedId(unittest.TestCase):
     """notify.send_message reaches each panel's entity separately; the id must not differ."""
 
