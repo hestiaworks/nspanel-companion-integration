@@ -12,6 +12,7 @@ import sys
 import time
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
 from integration_module import load  # noqa: E402 - registers the package
@@ -257,10 +258,10 @@ class Records(unittest.IsolatedAsyncioTestCase):
             data={DOMAIN: {"panel_sockets": {"living-room": living}}},
             services=types.SimpleNamespace(
                 async_register=lambda domain, name, fn, **_: registered.setdefault(name, fn)))
-        notify_service.panels_for_targets = lambda hass, target: ["living-room"]
-        notify_service.async_register_services(hass)
-        await registered["notify"](types.SimpleNamespace(data={
-            "message": "AC turns off", "actions": [KEEP, OFF], "tag": "ac-1"}))
+        with mock.patch.object(notify_service, "panels_for_targets", lambda hass, target: ["living-room"]):
+            notify_service.async_register_services(hass)
+            await registered["notify"](types.SimpleNamespace(data={
+                "message": "AC turns off", "actions": [KEEP, OFF], "tag": "ac-1"}))
         sent_id = living.sent[0]["data"]["id"]
         outcome, answer = notify_service.action_log(hass).answer(sent_id, "KEEP", "Alice", time.time())
         self.assertEqual(load("notification_actions").Outcome.ACCEPTED, outcome)
