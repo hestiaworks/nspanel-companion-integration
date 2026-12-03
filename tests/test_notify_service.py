@@ -6,8 +6,10 @@ first — a panel is a device with an area, so nothing here invents a
 scheme of its own.
 """
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
+import time
 import types
 import unittest
 
@@ -155,11 +157,22 @@ class Buttons(unittest.TestCase):
         self.assertEqual("AC turns off in", ok["countdown"]["label"])
         self.assertEqual("2026-12-02T16:08:00+02:00", ok["countdown"]["until"])
         for bad in ({"until": "2026-12-02T16:08:00"}, {"until": "soon"},
+                    {"until": datetime(2026, 12, 2, 16, 8)},
                     {"until": "2026-12-02T16:08:00+02:00", "label": "x" * 41}):
             with self.subTest(bad=bad), self.assertRaises(vol.Invalid):
                 notify_service.payload({"message": "m", "actions": [KEEP], "countdown": bad})
         with self.assertRaises(vol.Invalid):
             notify_service.payload({"message": "m", "countdown": {"until": "2026-12-02T16:08:00+02:00"}})
+
+    def test_countdown_until_is_normalised_to_what_the_app_parses(self):
+        want = "2026-12-02T16:08:00+02:00"
+        aware = datetime(2026, 12, 2, 16, 8, 0, 123456, tzinfo=timezone(timedelta(hours=2)))
+        for given in ("2026-12-02 16:08:00.123456+02:00",  # a template's rendering
+                      "20261202T160800+0200", "2026-12-02T16:08:00+02:00", aware):
+            with self.subTest(given=given):
+                v = notify_service.payload({
+                    "message": "m", "actions": [KEEP], "countdown": {"until": given}})
+                self.assertEqual(want, v["countdown"]["until"])
 
     def test_a_plain_notification_carries_none_of_it(self):
         v = notify_service.payload({"message": "m"})
@@ -234,6 +247,24 @@ class Clear(unittest.IsolatedAsyncioTestCase):
         expected = [{"type": "notification_cleared", "tag": "t", "result": "Done"}]
         self.assertEqual(expected, living.sent)
         self.assertEqual(expected, hall.sent)
+
+
+class Records(unittest.IsolatedAsyncioTestCase):
+    async def test_a_notify_with_buttons_can_be_answered(self):
+        registered = {}
+        living = FakeSocket()
+        hass = types.SimpleNamespace(
+            data={DOMAIN: {"panel_sockets": {"living-room": living}}},
+            services=types.SimpleNamespace(
+                async_register=lambda domain, name, fn, **_: registered.setdefault(name, fn)))
+        notify_service.panels_for_targets = lambda hass, target: ["living-room"]
+        notify_service.async_register_services(hass)
+        await registered["notify"](types.SimpleNamespace(data={
+            "message": "AC turns off", "actions": [KEEP, OFF], "tag": "ac-1"}))
+        sent_id = living.sent[0]["data"]["id"]
+        outcome, answer = notify_service.action_log(hass).answer(sent_id, "KEEP", "Alice", time.time())
+        self.assertEqual(load("notification_actions").Outcome.ACCEPTED, outcome)
+        self.assertEqual("KEEP", answer.action)
 
 
 class SharedId(unittest.TestCase):

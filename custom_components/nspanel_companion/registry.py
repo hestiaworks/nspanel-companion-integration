@@ -692,6 +692,11 @@ class PanelRegistry:
             return find((DOMAIN, panel_id), self._config_entry_id)
         return devices.async_get_device(identifiers={(DOMAIN, panel_id)})
 
+    def device_id(self, panel_id: str) -> str | None:
+        """The id of this panel's device, or None if it has none."""
+        device = self._panel_device(dr.async_get(self._hass), panel_id)
+        return device.id if device is not None else None
+
     def _note_app_version(self, panel_id: str, version: str) -> None:
         """Keep the device's sw_version current.
 

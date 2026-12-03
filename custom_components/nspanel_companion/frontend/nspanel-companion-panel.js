@@ -1022,7 +1022,7 @@ class NSPanelCompanionPanel extends HTMLElement {
     const full = NSPanelCompanionPanel.fullScreenTypes;
     const isFullScreen = full.includes(type);
     if ((isFullScreen && page.widgets.length) || (!isFullScreen && page.widgets.some((item) => full.includes(item.type)))) {
-      this.error = "Thermostat, weather, camera, history, and intercom use the full panel screen. Put each on its own page.";
+      this.error = "Thermostat, weather, camera, history, power and intercom use the full panel screen. Put each on its own page.";
       this.render();
       return;
     }

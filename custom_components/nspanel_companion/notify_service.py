@@ -36,14 +36,19 @@ MAX_BUTTONS = 3
 
 
 def _aware_timestamp(value: Any) -> str:
-    """An ISO timestamp that says its offset, returned as given."""
+    """An ISO timestamp that says its offset, in the one form the app parses.
+
+    Python reads forms the app's parser rejects: the space a template renders
+    between date and time, basic digits, "+0200". Re-emit it as
+    YYYY-MM-DDTHH:MM:SS+HH:MM; a countdown has no use for fractions.
+    """
     try:
-        moment = datetime.fromisoformat(value)
+        moment = value if isinstance(value, datetime) else datetime.fromisoformat(value)
     except (TypeError, ValueError):
         raise vol.Invalid("must be an ISO timestamp") from None
     if moment.tzinfo is None:
         raise vol.Invalid("must include a UTC offset, such as +02:00")
-    return value
+    return moment.replace(microsecond=0).isoformat()
 
 
 def _distinct_actions(buttons: list[dict[str, Any]]) -> list[dict[str, Any]]:

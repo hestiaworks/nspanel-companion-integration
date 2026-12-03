@@ -593,9 +593,6 @@ class PanelWebSocketView(HomeAssistantView):
                     if data.get("type") == "notification_action":
                         # The only thing a panel's answer can do is fire an
                         # event; it never reaches a service.
-                        device = dr.async_get(self._hass).async_get_device(
-                            identifiers={(DOMAIN, panel_id)},
-                        )
                         await handle_action(
                             data, panel_id,
                             sender_name=next(
@@ -603,7 +600,7 @@ class PanelWebSocketView(HomeAssistantView):
                                  if r["panel_id"] == panel_id),
                                 None,
                             ) or panel_id,
-                            sender_device=device.id if device else None,
+                            sender_device=registry.device_id(panel_id),
                             log=action_log(self._hass),
                             connected=list(sockets),
                             tell=tell,

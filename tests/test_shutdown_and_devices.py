@@ -96,6 +96,24 @@ class DeviceLookup(unittest.TestCase):
         uses = source.count(".async_get_device(identifiers=")
         self.assertEqual(1, uses, "only the fallback inside _panel_device may call it")
 
+    def test_the_answer_path_finds_the_device_through_the_registry(self):
+        devices = types.SimpleNamespace(
+            async_get_device_by_identifier=lambda identifier, entry: types.SimpleNamespace(id="dev-1"))
+        original = getattr(registry_module.dr, "async_get", None)
+        registry_module.dr.async_get = lambda hass: devices
+        try:
+            self.assertEqual("dev-1", self.registry().device_id("panel-a"))
+            devices.async_get_device_by_identifier = lambda identifier, entry: None
+            self.assertIsNone(self.registry().device_id("panel-a"))
+        finally:
+            registry_module.dr.async_get = original
+            if original is None:
+                del registry_module.dr.async_get
+
+    def test_http_does_not_look_devices_up_itself(self):
+        source = (COMPONENT / "http.py").read_text()
+        self.assertNotIn("async_get_device(", source)
+
 
 if __name__ == "__main__":
     unittest.main()
