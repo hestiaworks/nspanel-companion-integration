@@ -354,7 +354,7 @@ class SettingsAreActuallySaved(unittest.TestCase):
     def test_power_is_a_full_screen_page_type(self):
         source = self.PANEL.read_text()
         self.assertRegex(source, r'static fullScreenTypes = \[[^\]]*"power"')
-        self.assertIn('["power", "Power", "Full screen', source)
+        self.assertIn('["power", "Power", this.hasBackupPower() ? "Full screen — Backup power"', source)
         self.assertIn('widget.type === "power") return "Power"', source)
 
     def test_every_network_control_is_collected_and_published(self):

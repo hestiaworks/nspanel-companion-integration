@@ -361,6 +361,12 @@ def validate_layout(value: Any) -> dict[str, Any]:
         raise ValueError("The dark threshold cannot be above the bright one")
     normalized["dark_below"] = dark_below
     normalized["bright_above"] = bright_above
+    # How long the room must read past a line before the level changes: someone
+    # leaning in to use the panel shades its sensor, and that must not dim it.
+    settle = value.get("light_settle_seconds", 10)
+    if isinstance(settle, bool) or not isinstance(settle, (int, float)) or settle != int(settle) or not 0 <= settle <= 120:
+        raise ValueError("Change after must be 0–120 seconds")
+    normalized["light_settle_seconds"] = int(settle)
     normalized["show_clock"] = bool(value.get("show_clock", True))
     normalized["show_mic_indicator"] = bool(value.get("show_mic_indicator", True))
     mic_linger_seconds = int(value.get("mic_indicator_linger_seconds", 15))

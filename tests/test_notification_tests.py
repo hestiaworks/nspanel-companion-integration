@@ -116,6 +116,13 @@ class Contract(unittest.TestCase):
                 self.assertEqual(2, panel.count(f'"{field}"'), field)  # drawn once, read back once
         self.assertIn('["question", "Question"]', panel)
 
+    def test_backup_power_features_say_when_the_module_is_missing(self):
+        panel = (self.ROOT / "frontend/nspanel-companion-panel.js").read_text()
+        self.assertIn('this._hass?.config?.components?.includes("backup_power")', panel)
+        self.assertIn("Needs the Backup power integration", panel)
+        # Greyed out, the saved choice is still submitted, so it survives a publish.
+        self.assertIn('<input type="hidden" name="show_outage_pill" value="on">', panel)
+
     def test_an_answered_test_call_is_ended_by_the_server(self):
         # Otherwise answering leaves the panel connecting to nobody.
         http = (self.ROOT / "http.py").read_text()

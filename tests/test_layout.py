@@ -201,6 +201,19 @@ class LayoutValidationTest(unittest.TestCase):
         self.assertEqual(2500, normalized["dark_below"])
         self.assertEqual(7000, normalized["bright_above"])
 
+    def test_the_level_waits_before_it_changes(self):
+        """Someone leaning in to use the panel shades its sensor; that must not dim it."""
+        base = {
+            "schema_version": 1, "revision": "settle",
+            "pages": [{"id": "p", "widgets": [{"type": "weather", "entity_id": "weather.home"}]}],
+        }
+        self.assertEqual(10, layout_module.validate_layout(dict(base))["light_settle_seconds"])
+        self.assertEqual(30, layout_module.validate_layout({**base, "light_settle_seconds": 30})["light_settle_seconds"])
+        self.assertEqual(0, layout_module.validate_layout({**base, "light_settle_seconds": 0})["light_settle_seconds"])
+        for bad in (-1, 121, 2.5, "10", True):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                layout_module.validate_layout({**base, "light_settle_seconds": bad})
+
     def test_the_two_thresholds_may_meet(self):
         """One number, no band: the level flips as the reading crosses it.
 
