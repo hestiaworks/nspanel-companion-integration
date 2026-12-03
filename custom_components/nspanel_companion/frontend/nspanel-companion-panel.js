@@ -2728,6 +2728,11 @@ class NSPanelCompanionPanel extends HTMLElement {
     </div>`;
   }
 
+  /** Whether Backup power is set up in Home Assistant: the outage pill and the Power page read only it. */
+  hasBackupPower() {
+    return Boolean(this._hass?.config?.components?.includes("backup_power"));
+  }
+
   /**
    * The component types, in the two groups that actually differ.
    *
@@ -2735,11 +2740,6 @@ class NSPanelCompanionPanel extends HTMLElement {
    * sensor page. It does not: the panel puts a sensor in the same grid as
    * the controls, and always has. Listing it under the tiles says so.
    */
-  /** Whether Backup power is set up in Home Assistant: the outage pill and the Power page read only it. */
-  hasBackupPower() {
-    return Boolean(this._hass?.config?.components?.includes("backup_power"));
-  }
-
   addComponentPanel(page) {
     const widgets = page.widgets || [];
     const full = NSPanelCompanionPanel.fullScreenTypes;
