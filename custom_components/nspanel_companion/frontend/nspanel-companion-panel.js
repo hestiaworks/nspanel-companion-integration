@@ -1968,8 +1968,13 @@ class NSPanelCompanionPanel extends HTMLElement {
         this.moveDraftPage(from, to);
       });
     });
-    this.shadowRoot.querySelectorAll("[data-edit]").forEach((button) =>
-      button.addEventListener("click", () => this.editPanel(button.dataset.edit, "general")));
+    this.shadowRoot.querySelectorAll("[data-edit]").forEach((button) => {
+      button.addEventListener("click", () => this.editPanel(button.dataset.edit, "general"));
+      // A table row is a link, not a button: Enter opens it, as on Room Thermostat.
+      if (button.tagName !== "BUTTON") button.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); this.editPanel(button.dataset.edit, "general"); }
+      });
+    });
     this.shadowRoot.querySelectorAll("[data-test-doorbell]").forEach((button) =>
       button.addEventListener("click", () => this.testDoorbell(button.dataset.testDoorbell)));
     this.shadowRoot.querySelectorAll("[data-open-diagnostics]").forEach((button) =>
@@ -2025,38 +2030,30 @@ class NSPanelCompanionPanel extends HTMLElement {
     };
   }
 
-  panelCard(panel) {
+  /**
+   * One panel as a row of the Panels table, as Room Thermostat lists its rooms:
+   * the name, whether it is there, and three readings in the same columns on
+   * every row. The whole row opens the panel; Diagnostics is a tab inside.
+   */
+  panelRow(panel) {
     const online = !panel.revoked && panel.last_seen && Date.now() - new Date(panel.last_seen).getTime() < 45000;
     const known = panel.page_count !== undefined;
     const pageCount = Number(panel.page_count ?? 0);
-    const configured = !known || pageCount > 0;
     const state = panel.revoked ? "revoked"
-      : known && !pageCount ? "unconfigured"
+      : known && !pageCount ? "set up pages"
       : online ? "online" : "offline";
-    const tone = panel.revoked ? "error" : state === "unconfigured" ? "waiting" : online ? "online" : "offline";
-    // The metrics row is what makes a wall of tiles readable at a glance:
-    // the same three facts, in the same place, at the same height.
-    const revision = panel.layout_revision ? String(panel.layout_revision) : "";
-    const metrics = `<div class="metrics">
-      <div><span class="t-label">Pages</span><b class="${known ? "" : "none"}">${known ? pageCount : "—"}</b></div>
-      <div><span class="t-label">Last seen</span><b class="${panel.last_seen ? "" : "none"}">${panel.last_seen ? escapeHtml(sinceLabel(panel.last_seen)) : "—"}</b></div>
-      ${(() => { const sig = this.signalLabel(panel.link); return `<div><span class="t-label">Signal</span><b class="${sig ? `sig-${sig.band}` : "none"}" title="${sig ? escapeHtml(sig.title) : ""}">${sig ? escapeHtml(sig.text) : "—"}</b></div>`; })()}
-      <div class="wide"><span class="t-label">Revision</span>
-        <b class="id ${revision ? "" : "none"}" title="${escapeHtml(revision)}">${revision ? escapeHtml(revision) : "—"}</b></div>
+    const tone = panel.revoked ? "error" : known && !pageCount ? "waiting" : online ? "online" : "offline";
+    const sig = this.signalLabel(panel.link);
+    const BAND = { strong: "strong", good: "good", weak: "weak", poor: "poor" };
+    return `<div class="prow" role="link" tabindex="0" data-edit="${escapeHtml(panel.panel_id)}" aria-label="Open ${escapeHtml(panel.name)}">
+      <div class="pnm-cell"><div class="pnm truncate">${escapeHtml(panel.name)}</div>
+        <div class="pid truncate" title="${escapeHtml(panel.device_id)}">${escapeHtml(panel.device_id)}</div></div>
+      <div class="pstate"><span class="status ${tone}">${escapeHtml(state)}</span></div>
+      <div class="pnum"><span class="pread ${known ? "" : "none"}">${known ? pageCount : "—"}</span><div class="psmall">${pageCount === 1 ? "page" : "pages"}</div></div>
+      <div class="pnum"><span class="pread ${panel.last_seen ? "" : "none"}">${panel.last_seen ? escapeHtml(sinceLabel(panel.last_seen)) : "—"}</span><div class="psmall">${panel.last_seen ? "ago" : "never seen"}</div></div>
+      <div class="pnum" title="${sig ? escapeHtml(sig.title) : ""}"><span class="pread ${sig ? `sig-${sig.band}` : "none"}">${sig ? escapeHtml(sig.text) : "—"}</span><div class="psmall">${sig ? BAND[sig.band] : "no reading"}</div></div>
+      <span class="pchev" aria-hidden="true">›</span>
     </div>`;
-    return `<article class="panel-card">
-      <div class="identity">
-        <span class="device-icon ${online ? "active" : ""}">▣</span>
-        <div class="grow"><div class="t-sub truncate">${escapeHtml(panel.name)}</div>
-          <div class="id truncate" title="${escapeHtml(panel.device_id)}">${escapeHtml(panel.device_id)}</div></div>
-        <span class="status ${tone}">${state}</span>
-      </div>
-      ${configured ? metrics : `<div class="warn-strip">No layout published yet. This panel shows the setup screen until you assign pages.</div>`}
-      <div class="actions">
-        <button class="primary" data-edit="${escapeHtml(panel.panel_id)}" ${this.busy ? "disabled" : ""}>${configured ? "Configure" : "Set up pages"}</button>
-        <button data-open-diagnostics="${escapeHtml(panel.panel_id)}" ${this.busy ? "disabled" : ""}>Diagnostics</button>
-      </div>
-    </article>`;
   }
 
   /**
@@ -2096,13 +2093,15 @@ class NSPanelCompanionPanel extends HTMLElement {
       <main>
         ${this.error ? `<div class="notice error">${escapeHtml(this.error)}</div>` : ""}
         ${this.integrationStrip()}
-        <div class="page-head"><div><h1 class="t-page">Panels</h1><p>Native dashboards connected to this Home Assistant.</p></div><span class="spacer"></span>
-          <button id="find-panels" class="primary" type="button" ${this.busy ? "disabled" : ""}>Find panels</button></div>
+        ${(() => {
+          const on = this.panels.filter((p) => !p.revoked && p.last_seen && Date.now() - new Date(p.last_seen).getTime() < 45000).length;
+          return `<div class="psl">Panels <span class="pest">${this.loading || !this.panels.length ? "· native dashboards connected to this Home Assistant" : `· ${on} of ${this.panels.length} online`}</span>
+          <button id="find-panels" class="primary small" type="button" ${this.busy ? "disabled" : ""}>Find panels</button></div>`;
+        })()}
         ${this.loading
           ? `<div class="empty"><span class="glyph">▣</span><b class="t-sub">Loading panels…</b></div>`
           : this.panels.length
-            ? `<div class="panel-grid">${this.panels.map((p) => this.panelCard(p)).join("")}${
-                this.panels.length % 2 ? `<div class="panel-card blank"></div>` : ""}</div>`
+            ? `<div class="plist"><div class="phead"><span>Panel</span><span>Status</span><span>Pages</span><span>Last seen</span><span>Signal</span><span></span></div>${this.panels.map((p) => this.panelRow(p)).join("")}</div>`
             : `<div class="empty"><span class="glyph">▣</span><b class="t-sub">No panels yet</b><p>Open the companion app on an NSPanel Pro, leave the pairing screen visible, then search this network.</p><button id="find-panels-empty" class="primary" type="button" ${this.busy ? "disabled" : ""}>Find panels</button></div>`}
       </main>
       ${this.token ? this.tokenDialog() : ""}
@@ -2869,7 +2868,7 @@ class NSPanelCompanionPanel extends HTMLElement {
             <label class="field"><span class="label">New page name</span>
               <input id="new-page-title" maxlength="48" placeholder="For example: Climate or Lights" ${this.editor.draftPages.length >= 8 ? "disabled" : ""}>
               <span class="hint">The panel swipes between pages in the order they are listed.</span></label>
-            <div class="actions"><button id="add-page" type="button" class="primary" ${this.editor.draftPages.length >= 8 ? "disabled" : ""}>Add page</button></div>
+            <div class="actions"><button id="add-page" type="button" ${this.editor.draftPages.length >= 8 ? "disabled" : ""}>Add page</button></div>
           </div>
           ${this.editor.draftPages.some((page) => !(page.widgets || []).length) ? `<div class="notice draft-note">Pages without components remain drafts and cannot be published yet.</div>` : ""}
 
@@ -3545,51 +3544,48 @@ button.save-state.bad:hover { background:none; }
 .integration-strip > div + div { border-left:1px solid var(--line); }
 .integration-strip .name { font:600 14px/1 var(--font); }
 .integration-strip .state { font:400 13px/1 var(--font); color:var(--muted); }
-.integration-strip .go { flex:0 0 160px; justify-content:flex-end; font:600 14px/1 var(--font); color:var(--accent-ink); }
+.integration-strip .go { flex:0 0 160px; justify-content:flex-end; font:600 14px/1 var(--font); color:var(--muted); }
+.integration-strip:hover .go { color:var(--ink); }
 
 .page-head { display:flex; align-items:flex-end; gap:var(--s5); margin-bottom:var(--s5); }
 .page-head p { font:400 14px/1.5 var(--font); color:var(--muted); margin-top:4px; }
 .page-head .spacer { flex:1; }
 
-.panel-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(420px,1fr)); border:1px solid var(--line); }
-.panel-grid > .panel-card { border-left:1px solid var(--line); border-top:1px solid var(--line); margin:-1px 0 0 -1px; }
-.panel-card { padding:var(--pane-inset); display:flex; flex-direction:column; gap:var(--s4); min-height:200px; }
-.panel-card .identity { display:flex; align-items:flex-start; gap:14px; }
-.panel-card .identity .grow { flex:1; min-width:0; }
-.panel-card .identity .id { color:var(--muted); margin-top:3px; }
-.panel-card .metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:14px 0; border-top:1px solid var(--line); padding-top:14px; }
-.panel-card .metrics > * { min-width:0; }
-.panel-card .metrics b { display:block; font:700 20px/1 var(--font); margin-top:4px; }
+/* Panels, as Room Thermostat lists its rooms (room-thermostat-page.js .rlist):
+   an uppercase section label with the count beside it, then one band of rows
+   with the readings in fixed columns. Orange is left to the one action. */
+.psl { font:600 11px/1 var(--font); letter-spacing:.12em; text-transform:uppercase; color:var(--muted);
+  margin-bottom:12px; min-height:28px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.psl .pest { letter-spacing:0; text-transform:none; font-weight:400; font-size:12px; }
+.psl > button { margin-left:auto; letter-spacing:0; text-transform:none; }
+.plist { border:1px solid var(--line); background:var(--surface); }
+.plist .phead, .plist .prow { display:grid; grid-template-columns:minmax(0,2.2fr) 140px 90px 110px 140px 20px;
+  align-items:center; gap:12px; padding:12px 16px; min-height:64px; color:var(--ink); }
+.plist .phead { min-height:36px; padding-top:0; padding-bottom:0; font:600 11px/1 var(--font); letter-spacing:.12em;
+  text-transform:uppercase; color:var(--muted); }
+.plist .prow { border-top:1px solid var(--line); cursor:pointer; }
+.plist .prow > * { min-width:0; }
+.plist .prow:hover { background:var(--surface-raised); }
+.plist .prow:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.plist .pnm { font:600 15px/1.3 var(--font); }
+.plist .pid { font:500 12px/1.4 var(--mono); color:var(--muted); margin-top:4px; }
+.plist .pread { font:700 20px/1.2 var(--font); }
+.plist .pread.none { color:var(--disabled); }
+.plist .psmall { font:400 13px/1.45 var(--font); color:var(--muted); }
 /* A signal reading is only useful if a weak one looks weak. The bands match
-   what the panels here read: healthy around -40, trouble from -75. Uses the
-   tokens the rest of the page already defines, so it follows the theme. */
-.panel-card .metrics b.sig-strong,
-.panel-card .metrics b.sig-good { color:var(--ok); }
-.panel-card .metrics b.sig-weak { color:var(--pending); }
-.panel-card .metrics b.sig-poor { color:var(--danger); }
-
-/* An identifier is not a reading. Revisions, panel ids, tokens and
-   entity ids are unbounded strings the user reads character by
-   character — never at --t-read size, where they can only wrap and
-   end up shouting over the name. Monospace, body size, one line,
-   ellipsis, full value in a title attribute:
-
-     <div class="metric wide">
-       <span class="t-label">Revision</span>
-       <b class="id" title="scrypted-1788256615077">scrypted-1788256615077</b>
-     </div>
-
-   .wide gives it the whole grid row, so 30-odd characters fit
-   without truncating at all. Keep the 1/3 columns for values that
-   are genuinely short: a count, a duration, a temperature. */
-.panel-card .metrics > .wide { grid-column:1 / -1; }
-.panel-card .metrics b.id {
-  font:500 13px/1.45 var(--mono); color:var(--muted);
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+   what the panels here read: healthy around -40, trouble from -75. */
+.plist .pread.sig-strong, .plist .pread.sig-good { color:var(--ok); }
+.plist .pread.sig-weak { color:var(--pending); }
+.plist .pread.sig-poor { color:var(--danger); }
+.plist .pchev { color:var(--muted); }
+@media (max-width:600px) {
+  .plist .phead { display:none; }
+  .plist .prow { grid-template-columns:repeat(3,minmax(0,1fr)) 16px; row-gap:10px; padding:12px 16px; }
+  .plist .prow .pnm-cell { grid-column:1 / 3; grid-row:1; }
+  .plist .prow .pstate { grid-column:3; grid-row:1; justify-self:end; }
+  .plist .prow .pchev { grid-column:4; grid-row:1; }
+  .plist .prow .pnum { grid-row:2; }
 }
-.panel-card .metrics b.none { color:var(--disabled); }
-.panel-card .actions { display:flex; gap:var(--s2); margin-top:auto; }
-.panel-card .warn-strip { margin:0 calc(var(--pane-inset) * -1); padding:14px var(--pane-inset); background:var(--accent-wash); border-top:1px solid var(--line); font:400 14px/1.5 var(--font); }
 
 
 /* 9 ── INTEGRATIONS ROUTE ─────────────────────────────────── */
@@ -4047,8 +4043,6 @@ button.save-state.bad:hover { background:none; }
 /* The cell that completes an odd last row. It carries the same rules
    as a tile so the grid stays a rectangle, and disappears when the
    grid is a single column and there is no row to complete. */
-.panel-card.blank { min-height:0; padding:0; }
-@media (max-width:980px) { .panel-card.blank { display:none; } }
 
 /* 13h ── SELECTS ─────────────────────────────────────────────
    The list opens inline beneath the field, in the same shape as a
@@ -4132,7 +4126,6 @@ button.save-state.bad:hover { background:none; }
   .editor > .rail { border-right:0; border-bottom:1px solid var(--line); }
   .editor > .inspector { border-left:0; border-top:1px solid var(--line); }
   .workspace-grid { grid-template-columns:minmax(0,1fr); }
-  .panel-grid { grid-template-columns:minmax(0,1fr); }
   .integration-strip { flex-direction:column; height:auto; }
   .integration-strip > div + div { border-left:0; border-top:1px solid var(--line); }
   .integration-strip .go { flex:none; justify-content:flex-start; padding-top:12px; padding-bottom:12px; }
